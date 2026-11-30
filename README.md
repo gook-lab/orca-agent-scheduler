@@ -30,7 +30,7 @@ Orca has scheduled runs of its own (`orca automations`, Automations in the app).
 | Where the prompt goes | A session the automation starts (new worktree, or an existing workspace) | A terminal you picked, with its conversation so far |
 | When it goes out | At the set time | At the set time, once that terminal is idle: still screen, empty input box, no dialog (below) |
 | What comes back | The run in Orca's automation history | A one-line result on the card — status, summary, link — and notices |
-| Carrying on from the last run | — | `{{last_result}}`, `{{last_link}}`, `{{last_run}}` in the prompt |
+| Carrying on from the last run | — | `{{last_status}}`, `{{last_result}}`, `{{last_link}}`, `{{last_run}}` in the prompt |
 | A condition first | `--precheck` | **Precheck**, whose output can go into the prompt as `{{precheck}}` |
 
 Use Automations for a job that needs no one's conversation; use this plugin for "every morning, in the terminal where I review PRs, carry on from yesterday".
@@ -115,14 +115,15 @@ For example `gh pr list --search "review-requested:@me" --json number -q '.[].nu
 |---|---|
 | `{{date}}` · `{{time}}` | The local date (`2026-11-25`) and time (`09:00`) when the prompt goes out |
 | `{{last_run}}` | When the last run of this schedule that went out was sent (`2026-11-24 09:00`) |
-| `{{last_result}}` · `{{last_link}}` | The summary and link of the newest result line — the two from the same run |
+| `{{last_status}}` · `{{last_result}}` · `{{last_link}}` | The newest result line: how that run ended (`ok`, `failed` or `skipped`, the line's own words), its summary and its link — the three from the same run |
 | `{{precheck}}` | What the precheck printed (stdout, else stderr) |
 
 - `{{last_result|nothing yet}}` uses the text after `|` when the value is empty — the first run, or a run whose agent wrote no line.
 - A value goes in as one line: its lines are joined with `; `, since a line break could reach the input box as Enter and send half the prompt. It is cut at 2,000 characters.
 - A name this version does not know stays as typed. The saved prompt keeps its variables; the card shows them unfilled.
 - The form shows the prompt as it would go out now (`Goes out as: …`), from this schedule's history; `{{precheck}}` shows what Try it now printed, or a placeholder until it is tried.
-- The result line comes from **Ask for a one-line result** (next section); without it `{{last_result}}` and `{{last_link}}` stay empty.
+- The result line comes from **Ask for a one-line result** (next section); without it `{{last_status}}`, `{{last_result}}` and `{{last_link}}` stay empty.
+- `{{last_status}}` is the status the card shows for that run, so a turn that itself failed or was stopped reads `failed` or `stopped` whatever its line said. `Yesterday ended {{last_status|without a result}}: {{last_result}}` tells the agent whether it carries on from finished work or from a failure. A newer run that left no line — one that never went out, or timed out — is passed over by all three.
 
 ## Result — a last line the agent writes
 

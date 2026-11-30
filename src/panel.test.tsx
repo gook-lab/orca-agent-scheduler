@@ -1689,7 +1689,7 @@ test('a prompt with variables shows how it would go out now — the last result,
     ...blankSchedule('s1'),
     name: 'PR review',
     terminal: { ...open[1] },
-    prompt: 'Carry on from {{last_result|nothing}} with {{precheck}}',
+    prompt: 'Carry on from {{last_result|nothing}} ({{last_status}}) with {{precheck}}',
     precheck: 'gh pr list',
     report: true,
     nextRunAt: Date.now() + 3600_000,
@@ -1700,9 +1700,9 @@ test('a prompt with variables shows how it would go out now — the last result,
   await unfold(view)
   await act(view, 'Edit', 0)
   const preview = () => view.findAll({ type: 'Text' }).map((e) => plain(e.text)).find((x) => x.startsWith('Goes out as:')) ?? null
-  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 with (what the precheck prints)')
+  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 (ok) with (what the precheck prints)')
   await view.press({ type: 'Button', text: 'Try it now' })
-  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 with #12; #15')
+  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 (ok) with #12; #15')
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

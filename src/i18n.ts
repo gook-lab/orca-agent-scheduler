@@ -258,7 +258,8 @@ const en = {
         agent: '"target.agent" is not claude, codex or gemini',
         duplicate: 'its "id" is already in another file'
       } as Record<ProblemCode, string>,
-      added: (by: string, name: string) => `${by || 'Inbox'} added a schedule: ${name}`
+      added: (by: string, name: string) => `${by || 'Inbox'} added a schedule: ${name}`,
+      queued: (by: string, name: string) => `${by || 'Inbox'} queued a prompt to send once: ${name}`
     },
     intro: {
       steps: [
@@ -537,7 +538,8 @@ const ko: Words = {
         agent: '"target.agent" 가 claude · codex · gemini 가 아님',
         duplicate: '같은 "id" 가 다른 파일에 있음'
       },
-      added: (by, name) => `예약이 추가됐습니다(${by || 'inbox'}): ${name}`
+      added: (by, name) => `예약이 추가됐습니다(${by || 'inbox'}): ${name}`,
+      queued: (by, name) => `한 번 보낼 글이 들어왔습니다(${by || 'inbox'}): ${name}`
     },
     intro: {
       steps: [

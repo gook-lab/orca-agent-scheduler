@@ -1729,6 +1729,32 @@ test('a schedule from the inbox says who put it there, folded and in Edit; one m
   await view.unmount()
 })
 
+test('a prompt the inbox queued to send once sits with the sent records, names its writer, and is found by it', async () => {
+  const view = await mount(panel, { host: host() })
+  const sent = (id: string, name: string, extra: Partial<Schedule>): Schedule => ({
+    ...blankSchedule(id),
+    once: true,
+    name,
+    terminal: { ...open[0] },
+    cron: '',
+    lastStatus: 'done',
+    history: [{ at: Date.now() - 60_000, status: 'done', tookMs: 5000 }],
+    ...extra
+  })
+  const typed = sent('o1', 'Typed here', {})
+  const queued = sent('inbox-ping', 'Deploy finished', { source: { id: 'ping', by: 'Orca bot' } })
+  await view.post('schedules.changed', { schedules: [typed, queued] })
+  assert.ok(view.findAll({ type: 'Collapsible' }).some((e) => String(e.props.title).startsWith('Sent 2')), 'a sent record like one from the form')
+  assert.deepEqual(view.findAll({ type: 'Switch' }), [], 'not a schedule: no switch, no next run')
+  // Folded until looked for: a search draws the group open with what it found.
+  await view.type({ label: 'Find' }, 'orca bot')
+  const texts = view.findAll({ type: 'Text' }).map((e) => plain(e.text))
+  assert.ok(texts.includes('Deploy finished') && !texts.includes('Typed here'), 'the search finds it by who wrote it')
+  assert.deepEqual(texts.filter((t) => t.startsWith('From ')), ['From Orca bot · inbox'])
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
 test('a schedule from the inbox with no terminal yet says which one it waits for, with Pick a terminal', async () => {
   const view = await mount(panel, { host: host() })
   const none = { handle: '', title: '', agent: 'claude', workspaceId: 'w9', workspace: 'app', tabId: '', leafId: '' }
@@ -1781,7 +1807,9 @@ test('Settings shows the inbox folder, how many schedules came from it, and the 
   const inbox: InboxStatus = { dir: '~/.orca-agent-scheduler/inbox', found: true, problems: [{ file: 'half.json', code: 'json' }, { file: 'times.json', code: 'cron' }] }
   const view = await mount(panel, { host: host({}, { inbox }) })
   const from: Schedule = { ...blankSchedule('inbox-a'), name: 'Review', terminal: { ...open[0] }, source: { id: 'a', by: 'Orca bot' } }
-  await view.post('schedules.changed', { schedules: [from, { ...blankSchedule('s1'), name: 'Mine', terminal: { ...open[0] } }] })
+  // A prompt it queued to send once is a sent record, not a schedule.
+  const ping: Schedule = { ...from, id: 'inbox-ping', name: 'Deploy finished', once: true, cron: '', source: { id: 'ping', by: 'Orca bot' } }
+  await view.post('schedules.changed', { schedules: [from, ping, { ...blankSchedule('s1'), name: 'Mine', terminal: { ...open[0] } }] })
   await view.press({ label: 'Settings' })
   const texts = () => view.findAll({ type: 'Text' }).map((e) => plain(e.text))
   assert.ok(texts().includes('Inbox — schedules from outside'))

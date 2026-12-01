@@ -7,6 +7,12 @@ export const messageOf = (error: unknown): string => (error as Error).message
 /** About how wide a text is drawn, in Latin letters: Hangul, kana and CJK take about two. */
 export const drawnLength = (text: string): number => [...text].reduce((n, c) => n + ((c.codePointAt(0) ?? 0) >= 0x1100 ? 2 : 1), 0)
 
+/** The first line of a prompt, short enough for a name. */
+export function firstLine(prompt: string): string {
+  const line = prompt.trim().split('\n')[0].trim()
+  return line.length > 40 ? `${line.slice(0, 39)}…` : line
+}
+
 const BREAK = '\u200b'
 
 /** Text a person or an agent wrote, with places to break inside a long run of letters — an id, a path,

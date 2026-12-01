@@ -133,6 +133,19 @@ const fromInbox: Schedule[] = [
     cron: '0 18 * * 5',
     nextRunAt: now + 8 * 3600_000,
     source: { id: 'notes', by: 'Orca bot' }
+  },
+  // And one prompt it queued for the open conversation: sent, and kept as a record under that terminal.
+  {
+    ...base,
+    id: 'inbox-ping',
+    name: 'The deploy finished — check the smoke t…',
+    terminal: terminal('h1', 'Morning', 'claude', 'acme_notes'),
+    cron: '',
+    once: true,
+    nextRunAt: null,
+    lastStatus: 'done',
+    history: [{ at: now - 20 * 60_000, status: 'done', tookMs: 95_000 }],
+    source: { id: 'ping', by: 'Orca bot' }
   }
 ]
 const terminals = schedules.slice(0, 3).map((s) => s.terminal)

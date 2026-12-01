@@ -14,7 +14,10 @@ const written = {
   target: { workspace: '/Users/me/code/app', agent: 'claude' }
 }
 /** The same, as it is read. */
-const item: Item = { ...written, target: { ...written.target, title: '' }, newConversation: false, askResult: true, enabled: true }
+const item: Item = { ...written, target: { ...written.target, title: '' }, once: false, newConversation: false, askResult: true, enabled: true }
+/** One prompt for the open conversation — no times, and the name may be left out. */
+const ping = { id: 'orca-bot:ping-1', source: 'Orca bot', once: true, prompt: 'The deploy finished — check the smoke tests.\nThen stop.', target: written.target }
+const pingItem: Item = { ...ping, name: 'The deploy finished — check the smoke t…', cron: '', target: item.target, newConversation: false, askResult: false, enabled: true }
 
 const live = (handle: string, agent: string | null, workspaceId: string, title = handle): LiveTerminal => ({
   handle,
@@ -243,9 +246,108 @@ test('an id is forgotten when its file and its schedule are both gone — not wh
   assert.deepEqual(clean.seen, {})
 })
 
+test('a one-off needs no times and no name — it never clears the conversation, and asks for a result only when told', () => {
+  assert.deepEqual(entries(ping), [{ file: '0.json', item: pingItem }])
+  const [e] = entries({ ...ping, name: ' Deploy ', cron: 'whenever', newConversation: true, enabled: false, askResult: true })
+  assert.deepEqual('item' in e && e.item, { ...pingItem, name: 'Deploy', askResult: true }, 'cron, newConversation and enabled are not read')
+  assert.deepEqual(entries({ ...ping, prompt: '  ' }), [{ file: '0.json', problem: 'prompt' }])
+  assert.deepEqual(entries({ ...ping, target: { workspace: '/x' } }), [{ file: '0.json', problem: 'agent' }])
+  assert.deepEqual(entries({ ...written, once: 'yes' }), [{ file: '0.json', item }], 'only true makes it one')
+})
+
+test('a one-off is queued when its id is new — due at once, with no times, kept apart from the schedules', async () => {
+  const r = await run([], {}, entries(ping))
+  const [s] = r.list
+  assert.deepEqual(s, {
+    ...blankSchedule(inboxId(ping.id)),
+    name: pingItem.name,
+    cron: '',
+    prompt: ping.prompt,
+    once: true,
+    pendingSince: now,
+    terminal: terminalFor(item.target, one),
+    source: { id: ping.id, by: 'Orca bot' }
+  })
+  assert.deepEqual(r.added, [s])
+  assert.deepEqual(r.seen, { [ping.id]: { item: pingItem } })
+  assert.match(r.log[0], /one-off from Orca bot \(0\.json\) → review/)
+})
+
+test('a one-off is sent once per id — the file may stay, change, or outlive its record', async () => {
+  const first = await run([], {}, entries(ping))
+  const [s] = first.list
+  // Sent and ended: what is left is a record.
+  s.pendingSince = null
+  s.history = [{ at: now, status: 'done', tookMs: 1000 }]
+  const again = await run(first.list, first.seen, entries(ping))
+  assert.deepEqual([again.list, again.added, again.log], [first.list, [], []], 'the same file again')
+  const changed = await run(again.list, again.seen, entries({ ...ping, prompt: 'Another ask' }))
+  assert.deepEqual([changed.list[0].prompt, changed.list[0].pendingSince, changed.added], [ping.prompt, null, []], 'a changed file does not send it again')
+  assert.match(changed.log[0], /0\.json changed, nothing done — a one-off is sent once per id/)
+  assert.deepEqual((await run(changed.list, changed.seen, entries({ ...ping, prompt: 'Another ask' }))).log, [], 'said once')
+  // The record was deleted here, or made room for newer ones — the file is still in the folder.
+  const gone = await run([], changed.seen, entries({ ...ping, prompt: 'Another ask' }))
+  assert.deepEqual([gone.list, gone.added], [[], []])
+  const edited = await run([], gone.seen, entries({ ...ping, prompt: 'A third ask' }))
+  assert.deepEqual([edited.list, edited.added], [[], []], 'nor does a change bring it back, as it would a schedule')
+  // File and record both gone: the id is free again.
+  const cleared = await run([], edited.seen, [])
+  assert.deepEqual(cleared.seen, {})
+  assert.equal((await run([], cleared.seen, entries(ping))).added.length, 1)
+})
+
+test('a one-off still waiting takes the writer\'s correction; deleted cancels it, and written anew it is a new one', async () => {
+  const first = await run([], {}, entries(ping))
+  const [s] = first.list
+  s.waitNote = { code: 'busy' }
+  const fixed = await run(first.list, first.seen, entries({ ...ping, name: 'Smoke tests', prompt: 'Check the smoke tests.', askResult: true, target: { ...ping.target, agent: 'codex' } }))
+  assert.deepEqual([s.name, s.prompt, s.report, s.terminal.handle, s.pendingSince, s.once], ['Smoke tests', 'Check the smoke tests.', true, 'h2', now, true])
+  assert.deepEqual([fixed.added, fixed.list.length], [[], 1])
+  assert.match(fixed.log[0], /Smoke tests: one-off updated by Orca bot/)
+  // On its way: the prompt is in the terminal, and no write changes what was sent.
+  s.pendingSince = null
+  s.sentAt = now
+  const late = await run(fixed.list, fixed.seen, entries({ ...ping, prompt: 'Too late' }))
+  assert.equal(s.prompt, 'Check the smoke tests.')
+  assert.match(late.log[0], /nothing done/)
+  const cancelled = await run(late.list, late.seen, entries({ id: ping.id, deleted: true }))
+  assert.deepEqual([cancelled.list, cancelled.seen], [[], { [ping.id]: { deleted: true } }])
+  assert.equal((await run([], cancelled.seen, entries(ping))).added.length, 1)
+})
+
+test('an id is a schedule or a one-off, not both — the file that switches is passed by', async () => {
+  const first = await run([], {}, entries(written))
+  const asOnce = await run(first.list, first.seen, entries({ ...written, once: true }))
+  assert.deepEqual([asOnce.list[0].once, asOnce.list[0].cron, asOnce.list[0].pendingSince, asOnce.added], [false, written.cron, null, []])
+  assert.match(asOnce.log[0], /nothing done — its id is taken by a schedule/)
+  const sent = await run([], {}, entries(ping))
+  sent.list[0].pendingSince = null
+  const asSchedule = await run(sent.list, sent.seen, entries({ ...ping, once: false, name: 'Daily', cron: '0 9 * * *' }))
+  assert.deepEqual([asSchedule.list.length, asSchedule.list[0].once, asSchedule.list[0].cron, asSchedule.list[0].nextRunAt], [1, true, '', null])
+  assert.match(asSchedule.log[0], /nothing done — its id is taken by a one-off/)
+})
+
+test('a one-off with no terminal yet takes one while it waits — not once it has ended', async () => {
+  const nothingOpen = places([live('h2', 'codex', app)])
+  const first = await run([], {}, entries(ping), nothingOpen)
+  const [s] = first.list
+  assert.ok(unbound(s.terminal) && s.pendingSince === now)
+  assert.match(first.log[0], /no terminal yet/)
+  // Given up after the usual wait: a record of a prompt that never went out.
+  const givenUp: Schedule = { ...s, pendingSince: null, history: [{ at: now, status: 'skipped', note: { code: 'waitedOut', reason: 'missing' } }] }
+  const after = await run([givenUp], first.seen, entries(ping))
+  assert.ok(unbound(after.list[0].terminal))
+  assert.deepEqual(after.log, [])
+  const found = await run(first.list, first.seen, entries(ping))
+  assert.equal(found.list[0].terminal.handle, 'h1')
+})
+
 test('what storage holds about the inbox is read loosely', () => {
-  const stored = { a: { item }, b: { deleted: true }, c: { item: { ...item, cron: 'whenever' } }, d: 'text', e: { item: { ...item, cron: '0 9 1 1 * 2020' } } }
-  assert.deepEqual(Object.keys(seenFrom(stored)), ['a', 'b', 'e'], 'times that have passed since are still what was applied')
+  const stored = { a: { item }, b: { deleted: true }, c: { item: { ...item, cron: 'whenever' } }, d: 'text', e: { item: { ...item, cron: '0 9 1 1 * 2020' } }, f: { item: pingItem } }
+  assert.deepEqual(Object.keys(seenFrom(stored)), ['a', 'b', 'e', 'f'], 'times that have passed since are still what was applied')
+  // Stored by a version that knew no one-offs: read as a schedule, and the same as its file reads now.
+  const { once: _once, ...before } = item
+  assert.deepEqual(seenFrom({ a: { item: before } }), { a: { item } })
   assert.deepEqual(seenFrom(null), {})
   assert.deepEqual(seenFrom([1, 2]), {})
 })

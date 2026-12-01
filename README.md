@@ -32,6 +32,7 @@ Orca has scheduled runs of its own (`orca automations`, Automations in the app).
 | What comes back | The run in Orca's automation history | A one-line result on the card — status, summary, link — and notices |
 | Carrying on from the last run | — | `{{last_result}}`, `{{last_link}}`, `{{last_run}}` in the prompt |
 | A condition first | `--precheck` | **Precheck**, whose output can go into the prompt as `{{precheck}}` |
+| From a bot or another agent | `orca automations create` — a session of its own | A JSON file in the inbox: a schedule, or one prompt slipped into your open conversation when it is idle |
 
 Use Automations for a job that needs no one's conversation; use this plugin for "every morning, in the terminal where I review PRs, carry on from yesterday".
 
@@ -171,7 +172,7 @@ The calendar icon in the right sidebar opens the **Agent Scheduler** panel. It i
 | Schedule in a block | A card on a filled surface with a line around it, folded until it is opened. At its left a round mark for a glance down the list: what is going on now — running ▸, a person must act !, waiting to send … — else how the last run went — ✓ succeeded or done, ✕ failed, – skipped (grey when the agent's result says there was nothing to do, orange when the run waited 60 minutes and never went out), ? stopped at a question — a dot when it has not run yet, and an empty circle when the schedule is off. Folded, one column beside the mark so every line starts at the same edge: the switch with the name; the next run with the time left (`next today 19:13 · in 2h 33m`) and two buttons, send now (▷) and open (⌄); then how the last run went as a word in the mark's colour with when and how long — in seconds under a minute — (in its place a spinner while a run is going, and `Waiting to send` with the reason while one waits — the last run then opens with the card), and under it — when that run failed, timed out, was stopped, ended at a question or never went out — one line of why, cut where it runs out: what the agent wrote, else what the plugin knows (`Waited 60 min: agent is working`, `Send failed: …`) — a schedule that has not run yet ends after two lines. Opened in place: the result as a badge, what the agent wrote and its link when the schedule asks for a result, how the run's end was seen, the rule (with `/clear` when it clears first, and the precheck command when there is one), the start of the prompt, **Edit**, **Duplicate** and **Delete**, and the history (the newest 30 runs). A schedule that came from the inbox says so in grey under its other lines — `From Orca bot · inbox` — folded or open, and the search finds it by that name. **Send now** is one run at a time: it is off while the schedule waits to send or its run is going, and when its terminal is closed, and the tooltip says which. **Delete** asks in the card first, in the buttons' place, with how many past results go with it; Undo then stays for 8 seconds in the deleted schedule's place. A run waiting its turn says `Waiting to send` and the reason, in the same column; an orange warning appears only when a person must act (the same ones counted on top and in the status bar), with the next step beside it — **Pick a terminal**, or **Show this terminal in Orca** to answer a dialog or clear the input box — and both show on a folded card too |
 | Sent records | One-off sends are folded under their terminal as `Sent N · last today 12:03`. Ones not sent yet are counted apart — `Waiting to send 1 · Sent 2` — so a send stuck on a closed terminal never reads as sent. A new send opens the group and it stays open when that send ends. A finished one shows its result as a schedule's does — how long it took, why it failed, the summary and link. The newest 20 finished ones are kept |
 | Terminals | Every open agent terminal, each on the same line as above. With none, it says to run claude, codex or gemini in an Orca terminal, with a reload button (the form's terminal picker says the same). When the worker found no Orca CLI it says that instead, since no terminal could show up. A terminal with schedules shows `Schedules N`; pressing it opens that block on the Schedules tab |
-| Settings | Language (same as Orca, English or Korean); **How sending works** — the rule for sending (checked every 30 seconds; nothing new for a minute with an empty input box; skipped after 60 minutes of waiting); Show the introduction again; **What's new**, which opens the release notes; **Inbox** — the folder, how many schedules came from it, and the files of the last check that could not be used, each with the reason; and Import from OrcaCron when that app's schedules are on this computer |
+| Settings | Language (same as Orca, English or Korean); **How sending works** — the rule for sending (checked every 30 seconds; nothing new for a minute with an empty input box; skipped after 60 minutes of waiting); Show the introduction again; **What's new**, which opens the release notes; **Inbox** — the folder, how many schedules came from it (one-offs are sent records and not counted), and the files of the last check that could not be used, each with the reason; and Import from OrcaCron when that app's schedules are on this computer |
 
 Until the worker first answers, both tabs show a loading placeholder rather than an empty list, and the tab names carry no number (a 0 would read as none).
 
@@ -185,6 +186,8 @@ The status bar shows the next run, and turns orange with a count when a schedule
 
 **Send once** (› in the title row, or on a terminal line) opens a short form: terminal, prompt, Send; the name sits under More options. There is no /clear here — a one-off usually carries on the conversation already in that terminal. The prompt goes out under the same idle check as Send now — 5 still seconds, not a schedule's minute — the name may stay empty (the first line of the prompt is used), and the result stays as a sent record under the terminal.
 
+A bot or an agent can leave such a prompt as well, as a file in the inbox with `"once": true` — it then waits for a schedule's full minute of stillness, since nobody is looking at the terminal ([One-off](#one-off--one-prompt-for-the-open-conversation-sent-once-per-id)).
+
 ## Import from OrcaCron — the menubar app's schedules
 
 On a computer where the menubar app [OrcaCron](https://github.com/gook-lab/orca-cron) has schedules (`~/.orca-cron/schedules.json`, or under `ORCA_CRON_HOME`), Settings lists them with **Import N schedules**. Anywhere else Settings shows nothing about it.
@@ -197,7 +200,7 @@ On a computer where the menubar app [OrcaCron](https://github.com/gook-lab/orca-
 
 ## Inbox — schedules written from outside as JSON files
 
-A bot or an agent that is asked for a schedule ("every weekday at 9, review my pull requests") cannot press + in the panel. It writes one JSON file into `~/.orca-agent-scheduler/inbox/` instead (`ORCA_AGENT_SCHEDULER_HOME` moves the folder that holds `inbox/`). The worker reads the folder at every check, so the schedule is in the panel within 30 seconds, with a notification (`Orca bot added a schedule: Morning PR review`).
+A bot or an agent that is asked for a schedule ("every weekday at 9, review my pull requests") cannot press + in the panel. It writes one JSON file into `~/.orca-agent-scheduler/inbox/` instead (`ORCA_AGENT_SCHEDULER_HOME` moves the folder that holds `inbox/`). The worker reads the folder at every check, so the schedule is in the panel within 30 seconds, with a notification (`Orca bot added a schedule: Morning PR review`). The same folder takes a single prompt for the open conversation, with no times ([One-off](#one-off--one-prompt-for-the-open-conversation-sent-once-per-id)).
 
 A folder, because nothing else reaches an installed plugin from outside on Orca 1.4.278: the handlers the worker registers answer only the plugin's own panel (`plugin.request`), `orca plugin dev request` refuses installed plugins, and the CLI has no command that calls into one. A file also needs no Orca running when it is written.
 
@@ -224,6 +227,7 @@ Any name ending in `.json`; the `id` inside is what counts.
 | `id` | The writer's own id for this schedule, up to 200 characters. The same `id` again replaces; with `"deleted": true` it removes. Prefix it with the writer's name so two writers do not collide |
 | `source` | Who wrote it, as the card shows it (`From Orca bot · inbox`). Optional, up to 60 characters |
 | `name` · `cron` · `prompt` | As in the form. `cron` is five fields, or six with a year, several joined by `;`, in the computer's local time. The prompt may use the [prompt variables](#prompt-variables--filled-in-when-the-run-goes-out) |
+| `once` | `true` makes the file one prompt and not a schedule: no `cron`, sent when the terminal is next idle ([below](#one-off--one-prompt-for-the-open-conversation-sent-once-per-id)). Left out = a schedule |
 | `target` | `workspace` and `agent` — below. `title` is optional |
 | `newConversation` | **Start a new conversation** (`/clear` first). Left out = off |
 | `askResult` | **Ask for a one-line result**. Left out = on, as for a new schedule in the form |
@@ -264,6 +268,41 @@ The file stays in the folder; the plugin never writes to it or deletes it. What 
 | The writer writes `"deleted": true` | The schedule and its history are removed. Written again without the mark, it is a new schedule |
 
 History, the last result and a run in flight are untouched by an update. Duplicate makes a copy that is yours: it has no source and the writer cannot reach it.
+
+### One-off — one prompt for the open conversation, sent once per id
+
+A writer with one thing to say to the conversation you already have open — "the deploy finished, check the smoke tests" — writes a file with `"once": true` and no times:
+
+```json
+{
+  "id": "orca-bot:deploy-2026-12-02T09:14",
+  "source": "Orca bot",
+  "once": true,
+  "prompt": "The deploy finished — check the smoke tests and say what failed.",
+  "target": { "workspace": "/Users/me/code/app", "agent": "claude" }
+}
+```
+
+It is Send once from outside. The prompt is due from the check that reads the file, goes out under the idle check — the full minute of stillness, an empty input box, no dialog — and stays as a sent record under its terminal, with `From Orca bot · inbox` beside it. A notification says it came in (`Orca bot queued a prompt to send once: …`). A terminal that stays busy for 60 minutes skips it, like any waiting run.
+
+| Field | For a one-off |
+|---|---|
+| `id` · `source` · `prompt` · `target` | As for a schedule. A target that fits no single terminal waits for one in the same way, for up to 60 minutes |
+| `name` | Optional — left out, the first line of the prompt names the record |
+| `askResult` | Left out = off, as for Send once in the form. `true` asks for the one-line result |
+| `cron` · `newConversation` · `enabled` | Not read. There are no times; a one-off carries on the conversation in that terminal and cannot send `/clear`; and it has no switch — to stop one that still waits, write `"deleted": true` or delete its record in the panel |
+
+An `id` is sent once:
+
+| What happens | Then |
+|---|---|
+| The file stays in the folder, unchanged | Nothing more — it was sent |
+| The writer changes the file while the prompt still waits | The waiting prompt takes the new name, prompt, `askResult` and target |
+| The writer changes the file after it went out | Nothing, and the log says so once (`… changed, nothing done — a one-off is sent once per id`). Unlike a schedule, a changed file does not bring back a record you deleted either. A new prompt needs a new `id` |
+| The writer writes `"deleted": true` | A waiting prompt is cancelled; a sent record is removed. Written again without the mark, it is a new one-off |
+| The file is gone and so is its record | The `id` is forgotten and free again |
+
+Sent records are kept as for Send once — the newest 20 that have ended — and an `id` that is a schedule cannot turn into a one-off or back; such a file is passed by with a line in the log. Since only 200 files are read, a writer that sends often removes its old files: a file whose prompt went out has nothing left to do.
 
 ### Writer example — an Orca bot automation mirrored into the inbox
 

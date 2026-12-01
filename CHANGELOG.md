@@ -2,6 +2,14 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **Inbox: one prompt, sent once.** A file with `"once": true` and no `cron` is not a schedule but a single prompt for the conversation already open in that terminal — Send once, written by a bot or another agent. It is due from the check that reads it, goes out under the usual idle check (the full minute of stillness, not the five seconds of a press), and stays as a sent record under its terminal with `From Orca bot · inbox`; a notification says it came in. `name` may be left out (the first line of the prompt), `askResult` is off unless the file says `true`, and `cron`, `newConversation` and `enabled` are not read — a file cannot make a one-off send `/clear`.
+- **An `id` is sent once.** The file may stay in the folder: what was applied is remembered, as for schedules. While the prompt still waits, the writer's next write corrects it; once it went out, a changed file does nothing, and — unlike a schedule — does not bring back a record deleted in the panel. `"deleted": true` cancels a waiting one. The `id` is free again when both the file and the record are gone.
+- **An `id` is a schedule or a one-off, not both.** A file that switches is passed by, with a line in the log.
+- **Panel.** A sent record that came from the inbox names its writer, the search finds it by that name, and Settings → Inbox counts schedules only.
+- Not yet tried on a live Orca: `orca plugin test` (254 tests) and `orca plugin check` (the `inbox` scenario now holds one such record).
+
 ## 0.14.0 — 2026-11-27
 
 A schedule can come from outside the panel.

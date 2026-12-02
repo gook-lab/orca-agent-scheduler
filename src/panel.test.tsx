@@ -1505,7 +1505,8 @@ test('a folded card says why a run never went out, or how it was lost — what t
       card('unsent', { status: 'failed', note: { code: 'sendFailed', detail: 'terminal_handle_stale' } }),
       card('closed', { status: 'aborted', tookMs: 60_000, note: { code: 'closed' } }),
       card('said', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' }, summary: 'The build broke' }),
-      card('seen', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' } })
+      card('seen', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' } }),
+      card('wordless', { status: 'noResult', tookMs: 360 * 60_000, note: { code: 'timeout' }, summary: '' })
     ]
   })
   assert.deepEqual(word('Skipped'), ['warning', 'neutral'], 'given up after an hour — orange; an agent with nothing to do — a plain word')
@@ -1516,6 +1517,7 @@ test('a folded card says why a run never went out, or how it was lost — what t
   assert.equal(shown('Terminal closed — result unknown').length, 1)
   assert.equal(shown('The build broke').length, 1, 'what the agent wrote comes first')
   assert.equal(shown('by screen').length, 0, 'how an end was seen is not a reason')
+  assert.equal(shown('Did not finish within 6 hours').length, 1, 'a result line with no words says nothing — what the plugin knows stands in')
 
   await unfold(view)
   assert.equal(shown('Waited 60 min: agent is working').length, 0, 'opened, the reason is in the record line — once')

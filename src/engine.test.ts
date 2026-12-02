@@ -819,7 +819,7 @@ test('a terminal list that throws is a wait, like one that could not be read', a
 test('prompt variables are filled in when the run goes out, from the run before it', async () => {
   const s = sched({
     nextRunAt: nine,
-    prompt: 'Carry on from {{last_result|nothing yet}} ({{last_link}}) — today {{date}} {{time}}, last {{last_run}}',
+    prompt: 'Carry on from {{last_result|nothing yet}} ({{last_status}}, {{last_link}}) — today {{date}} {{time}}, last {{last_run}}',
     history: [
       { at: nine - 60 * min, status: 'skipped', note: { code: 'waitedOut' } },
       { at: nine - 23 * 60 * min, status: 'success', tookMs: 5 * min, summary: 'Merged 2 PRs', link: 'https://example.com/pr/2' }
@@ -827,7 +827,7 @@ test('prompt variables are filled in when the run goes out, from the run before 
   })
   const f = fakeIo()
   await tick([s], f.io, newMemory(), nine + 10_000)
-  assert.deepEqual(f.sent, [['h1', 'Carry on from Merged 2 PRs (https://example.com/pr/2) — today 2026-11-13 09:00, last 2026-11-12 09:55']])
+  assert.deepEqual(f.sent, [['h1', 'Carry on from Merged 2 PRs (ok, https://example.com/pr/2) — today 2026-11-13 09:00, last 2026-11-12 09:55']])
   assert.equal(s.prompt.includes('{{last_result'), true, 'the saved prompt keeps its variables')
 })
 

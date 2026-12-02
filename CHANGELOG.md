@@ -2,6 +2,10 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **`{{last_status}}`.** A prompt could carry the last result line's summary and link, but not how that run ended — `Carry on from {{last_result}}` read the same after a run the agent called failed as after one it called ok. `{{last_status}}` is `ok`, `failed` or `skipped`, the line's own words, from the same run as `{{last_result}}` and `{{last_link}}`; a turn that itself failed or was stopped reads `failed` or `stopped`, as its card does. Empty until a run has written a line, so `{{last_status|first run}}` works as for the others. The form's hint under the prompt lists it, and `Goes out as: …` fills it.
+
 ## 0.14.0 — 2026-11-27
 
 A schedule can come from outside the panel.

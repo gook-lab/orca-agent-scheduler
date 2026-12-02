@@ -665,7 +665,7 @@ function RecordLine({ r, glance }: { r: RunRecord; glance?: boolean }) {
   // What the agent wrote; when it wrote nothing, what the plugin knows — a run that waited an hour and
   // was given up read, folded, like one an agent skipped.
   const why =
-    glance && (wentWrong(r.status) || missed(r) || heldBack(r)) ? (r.summary ?? (r.note && reasonCodes.includes(r.note.code) ? noteText(l, r.note) : null)) : null
+    glance && (wentWrong(r.status) || missed(r) || heldBack(r)) ? r.summary || (r.note && reasonCodes.includes(r.note.code) ? noteText(l, r.note) : null) : null
   const tone = recordTone(r)
   const row = (
     <Box direction="row" align="start" gap="xs">

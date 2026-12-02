@@ -734,6 +734,34 @@ test('a result line that comes after the end — the agent waited on its own bac
   assert.deepEqual(again.notices, [{ name: 'Morning', status: 'failed', summary: 'The build broke' }])
 })
 
+test('a result line without a summary is still the run\'s result — the record keeps the empty summary', async () => {
+  const sentAt = nine
+  // Seen while the run is open: the status is the line's, and the record is not one of a missing line.
+  const s = sched({ report: true, sentAt, sawWorking: true })
+  const f = fakeIo({ live: [term({ lastOutputAt: sentAt + 38_000 })], screens: { h1: resultScreen(sentAt, '[result TAG skipped] [end]') } })
+  await tick([s], f.io, newMemory(), sentAt + 40_000)
+  assert.deepEqual(s.history[0], { at: sentAt + 40_000, status: 'skipped', tookMs: 40_000, summary: '' })
+
+  // With the end event, and a link but no words.
+  const linked = sched({ report: true, sentAt, sawWorking: true })
+  const g = fakeIo({ screens: { h1: resultScreen(sentAt, '[result TAG ok] [link] https://example.com/pr/9 [end]') } })
+  const e = { terminalId: 'h1', state: 'done' as const, receivedAt: sentAt + min }
+  onAgentStatus([linked], e, (await inspectOnEvent([linked], e, g.io)).reports)
+  assert.deepEqual(linked.history[0], { at: sentAt + min, status: 'success', tookMs: min, summary: '', link: 'https://example.com/pr/9' })
+
+  // Come after the end.
+  const ended = sentAt + 4 * min
+  const late = sched({ report: true, history: [{ at: ended, status: 'done', tookMs: 4 * min, note: { code: 'noLine' } }] })
+  await tick([late], fakeIo({ screens: { h1: resultScreen(sentAt, '[result TAG ok] [end]') } }).io, newMemory(), ended + min)
+  assert.deepEqual(late.history[0], { at: ended, status: 'success', tookMs: 4 * min, summary: '' })
+
+  // A run that was not asked, or wrote no line, has no summary at all — that is what tells the two apart.
+  const silent = sched({ report: true, sentAt, sawWorking: true })
+  const d = { terminalId: 'h1', state: 'done' as const, receivedAt: sentAt + min }
+  onAgentStatus([silent], d, (await inspectOnEvent([silent], d, fakeIo().io)).reports)
+  assert.equal(silent.history[0].summary, undefined)
+})
+
 test('a late result line is taken only for the run it belongs to, and only for a while', async () => {
   const sentAt = nine
   const ended = sentAt + 4 * min

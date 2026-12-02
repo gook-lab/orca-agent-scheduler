@@ -17,7 +17,8 @@ export type RunRecord = {
   /** Sent this long after it fell due. Set only past limits.maxWaitMs — a waiting run is skipped by then, so
    *  only checks that did not run (the computer asleep, Orca closed) get a run here. */
   lateMs?: number
-  /** What the agent wrote in its result line (Schedule.report). */
+  /** What the agent wrote in its result line (Schedule.report). There for every run that had a line —
+   *  empty when the line had no summary — so it also says that a line was read (src/vars.ts). */
   summary?: string
   link?: string
 }
@@ -238,7 +239,7 @@ async function lateReport(
     status: report.status,
     // How the end was seen stays; only the missing line goes.
     ...(note && note.code !== 'noLine' ? { note: { code: note.code } } : {}),
-    ...(report.summary ? { summary: report.summary } : {}),
+    summary: report.summary,
     ...(report.link ? { link: report.link } : {})
   }
   s.lastStatus = report.status
@@ -260,7 +261,8 @@ function finish(s: Schedule, now: number, ended: Status, endNote?: Note, report?
     ...(s.sentAt !== null ? { tookMs: now - s.sentAt } : {}),
     ...(note ? { note } : {}),
     ...(s.lateMs !== null ? { lateMs: s.lateMs } : {}),
-    ...(report?.summary ? { summary: report.summary } : {}),
+    // Kept even when empty: a line with a status and nothing after it is still this run's result.
+    ...(report ? { summary: report.summary } : {}),
     ...(report?.link ? { link: report.link } : {})
   })
   s.sentAt = null

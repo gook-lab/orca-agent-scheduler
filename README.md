@@ -123,7 +123,7 @@ For example `gh pr list --search "review-requested:@me" --json number -q '.[].nu
 - A name this version does not know stays as typed. The saved prompt keeps its variables; the card shows them unfilled.
 - The form shows the prompt as it would go out now (`Goes out as: …`), from this schedule's history; `{{precheck}}` shows what Try it now printed, or a placeholder until it is tried.
 - The result line comes from **Ask for a one-line result** (next section); without it `{{last_status}}`, `{{last_result}}` and `{{last_link}}` stay empty.
-- `{{last_status}}` is the status the card shows for that run, so a turn that itself failed or was stopped reads `failed` or `stopped` whatever its line said. `Yesterday ended {{last_status|without a result}}: {{last_result}}` tells the agent whether it carries on from finished work or from a failure. A newer run that left no line — one that never went out, or timed out — is passed over by all three.
+- `{{last_status}}` is the status the card shows for that run, so a turn that itself failed or was stopped reads `failed` or `stopped` whatever its line said. `Yesterday ended {{last_status|without a result}}: {{last_result}}` tells the agent whether it carries on from finished work or from a failure. A newer run that left no line — one that never went out, or timed out — is passed over by all three. A line with a status and no summary (`[result k3f9 ok] [end]`) still counts as the newest: `{{last_status}}` and `{{last_link}}` are its own, and `{{last_result}}` is empty.
 
 ## Result — a last line the agent writes
 

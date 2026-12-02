@@ -20,7 +20,8 @@ const pad2 = (n: number): string => String(n).padStart(2, '0')
 const day = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 const hm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 
-/** The run in which the agent last wrote a result line — its status, summary and link go together. */
+/** The run in which the agent last wrote a result line — its status, summary and link go together. A record
+ *  has a summary exactly when its run had a line; a line without one leaves it empty (engine `finish`). */
 const lastTold = (history: readonly RunRecord[]): RunRecord | undefined => history.find((r) => r.summary !== undefined)
 
 /** How a run with a result line ended, in the words of the line itself — the prompt is read by an agent, in

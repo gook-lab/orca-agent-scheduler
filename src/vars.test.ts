@@ -36,6 +36,16 @@ test('last_status is how that same run ended, in the words of the result line', 
   assert.equal(fillPrompt('{{last_status|first run}}', { now, history: run('success').slice(0, 2) }), 'first run')
 })
 
+test('a result line without a summary is still the newest line — status and link are its own, the result is empty', () => {
+  const history = [
+    { at: now - 1000, status: 'failed' as const, tookMs: 500, summary: '', link: 'https://new.example/' },
+    { at: now - 9000, status: 'success' as const, tookMs: 500, summary: 'old', link: 'https://old.example/' }
+  ]
+  const fill = (prompt: string) => fillPrompt(prompt, { now, history })
+  assert.equal(fill('{{last_status}} · {{last_result|no summary}} · {{last_link}}'), 'failed · no summary · https://new.example/')
+  assert.equal(fill('[{{last_result}}]'), '[]', "not the older run's words under the newer run's status")
+})
+
 test('a long or multi-line value becomes one bounded line', () => {
   assert.equal(flatten(' a \n\n b\r\nc '), 'a; b; c')
   const long = fillPrompt('{{precheck}}', { now, history: [], precheck: 'x'.repeat(VAR_MAX + 50) })

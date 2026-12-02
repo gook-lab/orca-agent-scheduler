@@ -713,6 +713,14 @@ test("only a plain file of a sane size is read from OrcaCron's folder", () => {
   assert.equal(read(process.execPath), null)
 })
 
+test('a stored empty summary — a result line with no words — is kept, so the run still counts as one with a line', () => {
+  const [s] = main.normalize([{ id: 's1', history: [{ at: 1, status: 'success', summary: '' }, { at: 0, status: 'success' }] }])
+  assert.deepEqual(s.history, [
+    { at: 1, status: 'success', summary: '' },
+    { at: 0, status: 'success' }
+  ])
+})
+
 test('a stored link that is not a web link is dropped with the rest kept', () => {
   const [s] = main.normalize([{ id: 's1', history: [{ at: 1, status: 'success', summary: 'Done', link: 'javascript:alert(1)' }, { at: 0, status: 'success', link: 'https://a@b.example/' }] }])
   assert.deepEqual(s.history, [

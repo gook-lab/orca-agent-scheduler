@@ -1045,10 +1045,18 @@ function SchedulesView() {
   return (
     <Stack gap="md">
       <Stats />
-      {groups.length === 0 ? <NoMatch /> : null}
-      {groups.map((g) => (
-        <TerminalBlock key={g.key} g={g} />
-      ))}
+      {groups.length === 0 ? (
+        <NoMatch />
+      ) : (
+        // Blocks stand further apart than the lines of one block. Folded, a block is its terminal line and
+        // one line of text under it — with nearly the same space above and below, that text read as loose
+        // between two terminals.
+        <Stack gap="lg">
+          {groups.map((g) => (
+            <TerminalBlock key={g.key} g={g} />
+          ))}
+        </Stack>
+      )}
     </Stack>
   )
 }

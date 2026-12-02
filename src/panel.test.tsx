@@ -255,26 +255,27 @@ test('above the list: badges for waiting, running and need attention — nothing
   }
   const off: Schedule = { ...blankSchedule('s3'), name: 'Paused', terminal: { ...open[1] }, enabled: false }
   const badges = (): string[] => view.findAll({ type: 'Badge' }).map((e) => e.text)
-  // What the Schedules tab draws under the search box: the badges if any, then one block per terminal.
+  // What the Schedules tab draws under the search box: the badges if any, then the blocks — one stack that
+  // holds a block per terminal.
   const under = (): string[] => (((view.tree() as Node).children?.[2] as Node).children ?? []).map((c) => (c as Node).type ?? '')
   const texts = (): string[] => view.findAll({ type: 'Text' }).map((e) => plain(e.text))
 
   await view.post('schedules.changed', { schedules: [morning, off] })
-  assert.deepEqual(under(), ['Stack', 'Stack'], 'at rest: the list starts right under the search box')
+  assert.deepEqual(under(), ['Stack'], 'at rest: the list starts right under the search box')
   assert.deepEqual(badges(), [], 'nothing out of the ordinary — no badges')
   // What runs next is on its card and in the status bar; on and off, on the switches.
   assert.equal(texts().some((x) => /Morning report|^Next /.test(x)), false, 'no line above the list repeats the next run — the name is on its switch')
   assert.equal(texts().some((x) => / on$| on · |runs? today|upcoming/i.test(x)), false, 'nor counts what the switches show')
 
   await view.post('schedules.changed', { schedules: [morning, stuck, off] })
-  assert.deepEqual(under(), ['Row', 'Stack', 'Stack'], 'something is going on: its badges come first')
+  assert.deepEqual(under(), ['Row', 'Stack'], 'something is going on: its badges come first')
   assert.deepEqual(badges(), ['1 waiting', '1 need attention'])
   assert.equal(view.findAll({ type: 'Callout' }).filter((c) => c.props.title === 'Check').length, 1, 'orange only for the one counted')
 
   await view.post('schedules.changed', { schedules: [{ ...morning, sentAt: Date.now() }, off] })
   assert.deepEqual(badges(), ['1 running'])
   await view.post('schedules.changed', { schedules: [morning, off] })
-  assert.deepEqual(under(), ['Stack', 'Stack'], 'over: the badges go, and their line with them')
+  assert.deepEqual(under(), ['Stack'], 'over: the badges go, and their line with them')
   await view.unmount()
 })
 
@@ -462,6 +463,28 @@ test('folding a block leaves a one-line summary', async () => {
   assert.ok(view.find({ text: '1 schedule · next tomorrow 09:00' }))
   await view.press({ label: 'Expand' })
   assert.ok(view.find({ label: 'Morning report' }))
+  await view.unmount()
+})
+
+test('blocks stand further apart than the lines of one block — a folded block and its summary read as one', async () => {
+  const view = await mount(panel, { host: host() })
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  await view.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  for (const chevron of view.findAll({ label: 'Collapse' })) await view.press(chevron)
+  assert.equal(view.findAll({ type: 'Text', text: '1 schedule · next tomorrow 09:00' }).length, 2, 'both folded')
+  type Node = { type?: string; props?: { gap?: string }; children?: Node[] }
+  const list = (view.tree() as Node).children?.[2]
+  const blocks = list?.children?.at(-1)
+  assert.deepEqual(
+    blocks?.children?.map((b) => [b.type, b.props?.gap]),
+    [
+      ['Stack', 'xs'],
+      ['Stack', 'xs']
+    ],
+    'the summary sits close under its terminal line'
+  )
+  assert.deepEqual([blocks?.type, blocks?.props?.gap], ['Stack', 'lg'], 'and the next terminal is clearly further away')
+  assert.equal(list?.props?.gap, 'md', 'the badges above keep their distance from the first block')
   await view.unmount()
 })
 

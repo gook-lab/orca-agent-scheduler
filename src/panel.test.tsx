@@ -570,6 +570,32 @@ test('the sent group counts sends still waiting apart from those sent', async ()
   await view.unmount()
 })
 
+test('a wait limit set from the inbox stays through Edit and Duplicate; a schedule without one sends none', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }) })
+  const s: Schedule = { ...blankSchedule('s1'), name: 'Night check', terminal: { ...open[0] }, cron: '0 9 * * 1-5', prompt: 'Check', maxWaitMin: 240 }
+  const { maxWaitMin: _limit, ...rest } = s
+  const plainOne: Schedule = { ...rest, id: 's2', name: 'Plain' }
+  await view.post('schedules.changed', { schedules: [s, plainOne] })
+  await unfold(view)
+  await act(view, 'Edit', 0)
+  await view.press({ text: 'Save' })
+  await act(view, 'Duplicate', 0)
+  await view.press({ text: 'Create schedule' })
+  await act(view, 'Edit', 1)
+  await view.press({ text: 'Save' })
+  assert.deepEqual(
+    saved.map((d) => [d.name, d.maxWaitMin]),
+    [
+      ['Night check', 240],
+      ['Night check copy', 240],
+      ['Plain', undefined]
+    ]
+  )
+  assert.equal('maxWaitMin' in saved[2], false)
+  await view.unmount()
+})
+
 test('duplicate opens a copy; delete offers Undo', async () => {
   const saved: ScheduleDraft[] = []
   const deleted: string[] = []

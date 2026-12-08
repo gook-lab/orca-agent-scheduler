@@ -63,8 +63,11 @@ const langPref = atom<LangPref>('langPref', 'auto', { persist: 'storage' })
 /** The language in use, stored for the worker (it cannot read Orca's language) so notifications match. */
 const lang = atom<Lang>(LANG_KEY, 'en', { persist: 'storage' })
 const langFor = (pref: LangPref): Lang => (pref === 'auto' ? langOfLocale(env.locale) : pref)
-/** Terminal blocks folded shut, by pane id. */
+/** Terminal blocks folded shut, by block key (`keyOf` — the pane id, which survives an Orca restart). */
 const collapsed = atom<string[]>([])
+/** The same keys, kept for the next time the panel opens; read once, in `setup`. The drawing goes by
+ *  `collapsed` alone: a stored value flipped back and forth by presses misbehaved (see `onboarded`). */
+const foldedKept = atom<string[]>('foldedTerminals', [], { persist: 'storage' })
 /** The schedule just deleted, while Undo is offered. */
 const undone = atom<Schedule | null>(null)
 type View = 'schedules' | 'terminals'
@@ -269,6 +272,7 @@ function leaveForm(where: 'top' | 'bottom'): void {
 
 export function setup(ctx: PanelContext): () => void {
   set(lang, langFor(read(langPref)))
+  set(collapsed, read(foldedKept))
   ctx.subscriptions.push(
     plugin.on('schedules.changed', (p) => {
       set(schedules, p.schedules)
@@ -362,10 +366,20 @@ async function save(): Promise<void> {
   }
 }
 
+/** Folds or opens blocks, and keeps the folded ones for next time — only blocks still in the list, so the
+ *  keys of terminals whose schedules are gone do not pile up in storage. */
+function foldBlocks(change: (keys: string[]) => string[]): void {
+  const keys = change(read(collapsed))
+  set(collapsed, keys)
+  const gone = read(undone)
+  const blocks = new Set(groupsOf(gone ? [...read(schedules), gone] : read(schedules), read(terminals)).map((g) => g.key))
+  set(foldedKept, keys.filter((k) => blocks.has(k)))
+}
+
 /** The Schedules tab with that terminal's block open, and a search that would hide it cleared. */
 function reveal(t: TerminalRef, names: string[] = []): void {
   set(tab, 'schedules')
-  update(collapsed, (keys) => keys.filter((k) => k !== t.leafId && k !== t.handle))
+  foldBlocks((keys) => keys.filter((k) => k !== t.leafId && k !== t.handle))
   const q = read(query).trim().toLowerCase()
   if (!matches(q, [...names, ...terminalTexts(t)])) set(query, '')
 }
@@ -983,7 +997,7 @@ function TerminalBlock({ g }: { g: Group }) {
   const folded = read(collapsed).includes(g.key)
   // While searching, a folded block shows what was found in it; the fold comes back with the search cleared.
   const open = !folded || read(query).trim() !== ''
-  const toggle = () => update(collapsed, (keys) => (folded ? keys.filter((k) => k !== g.key) : [...keys, g.key]))
+  const toggle = () => foldBlocks((keys) => (folded ? keys.filter((k) => k !== g.key) : [...keys, g.key]))
   const next = g.recurring.filter((s) => s.enabled && s.nextRunAt !== null).sort((a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0))[0]
   const gone = read(undone)
   return (

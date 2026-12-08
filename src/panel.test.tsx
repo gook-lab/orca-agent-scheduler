@@ -466,6 +466,56 @@ test('folding a block leaves a one-line summary', async () => {
   await view.unmount()
 })
 
+test('a folded block is still folded when the panel opens again — pressed back and forth, the last press holds', async () => {
+  const h = host()
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  const first = await mount(panel, { host: h })
+  await first.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  await first.press(first.findAll({ label: 'Collapse' })[0])
+  await first.press({ label: 'Expand' })
+  await first.press(first.findAll({ label: 'Collapse' })[0])
+  assert.equal(first.find({ label: 'Check s1' }), null, 'folded after the third press')
+  assert.ok(first.find({ label: 'Check s2' }))
+  assert.deepEqual(first.persisted.storage.foldedTerminals, ['l1'], 'kept by pane id')
+  await first.unmount()
+
+  const again = await mount(panel, { host: h })
+  await again.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  assert.equal(again.find({ label: 'Check s1' }), null, 'still folded')
+  assert.ok(again.find({ text: '1 schedule · next tomorrow 09:00' }))
+  assert.ok(again.find({ label: 'Check s2' }), 'the other block as it was left')
+  await again.press({ label: 'Expand' })
+  assert.ok(again.find({ label: 'Check s1' }))
+  assert.deepEqual(again.persisted.storage.foldedTerminals, [])
+  await again.unmount()
+})
+
+test('only blocks still in the list are kept folded — a terminal whose schedules are gone drops out', async () => {
+  const view = await mount(panel, { host: host({}, { storage: { foldedTerminals: ['l1', 'closed-long-ago'] } }) })
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  await view.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  assert.equal(view.find({ label: 'Check s1' }), null, 'the kept fold applies')
+  await view.press({ label: 'Collapse' })
+  assert.deepEqual(view.persisted.storage.foldedTerminals, ['l1', 'l2'])
+  await view.unmount()
+})
+
+test('a send from the Terminals tab opens its folded block, and it stays open next time', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }, { storage: { foldedTerminals: ['l2'] } }) })
+  const s: Schedule = { ...blankSchedule('s2'), name: 'Check s2', terminal: { ...open[1] }, nextRunAt: at(9, 0, 1) }
+  await view.post('schedules.changed', { schedules: [s] })
+  assert.equal(view.find({ label: 'Check s2' }), null)
+  await view.select({ type: 'Tabs' }, 'terminals')
+  await view.press(view.findAll({ label: 'Send once' })[2])
+  await view.type({ label: 'Prompt' }, 'Summarise the open PRs')
+  await view.press({ text: 'Send' })
+  assert.equal(saved.length, 1)
+  assert.ok(view.find({ label: 'Check s2' }), 'shown where it went')
+  assert.deepEqual(view.persisted.storage.foldedTerminals, [])
+  await view.unmount()
+})
+
 test('blocks stand further apart than the lines of one block — a folded block and its summary read as one', async () => {
   const view = await mount(panel, { host: host() })
   const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })

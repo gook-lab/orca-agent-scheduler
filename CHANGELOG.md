@@ -2,6 +2,10 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **A folded terminal stays folded.** The chevron on a terminal line folded its block for as long as the panel was open; closing the panel or restarting Orca opened every block again, so a list kept short by hand came back long. Which blocks are folded is now kept in the plugin's storage, by the terminal's pane, which Orca keeps across a restart. A terminal whose schedules are all gone is dropped from what is kept the next time a block is folded or opened. Saving a schedule or a one-off send still opens the block it went to, and that block stays open next time too.
+
 ## 0.14.1 — 2026-12-02
 
 A prompt can say how the last run ended, and terminals in the list stand apart.

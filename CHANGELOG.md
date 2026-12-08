@@ -7,8 +7,26 @@ Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` move
 - **Inbox: one prompt, sent once.** A file with `"once": true` and no `cron` is not a schedule but a single prompt for the conversation already open in that terminal — Send once, written by a bot or another agent. It is due from the check that reads it, goes out under the usual idle check (the full minute of stillness, not the five seconds of a press), and stays as a sent record under its terminal with `From Orca bot · inbox`; a notification says it came in. `name` may be left out (the first line of the prompt), `askResult` is off unless the file says `true`, and `cron`, `newConversation` and `enabled` are not read — a file cannot make a one-off send `/clear`.
 - **An `id` is sent once.** The file may stay in the folder: what was applied is remembered, as for schedules. While the prompt still waits, the writer's next write corrects it; once it went out, a changed file does nothing, and — unlike a schedule — does not bring back a record deleted in the panel. `"deleted": true` cancels a waiting one. The `id` is free again when both the file and the record are gone.
 - **An `id` is a schedule or a one-off, not both.** A file that switches is passed by, with a line in the log.
+- **`maxWaitMinutes` too.** A one-off waits for its terminal as long as the file says, 5 to 720 minutes, as a schedule from the inbox does (left out or `null` = 60); a correction while it still waits takes the new limit.
 - **Panel.** A sent record that came from the inbox names its writer, the search finds it by that name, and Settings → Inbox counts schedules only.
 - Not yet tried on a live Orca: `orca plugin test` (254 tests) and `orca plugin check` (the `inbox` scenario now holds one such record).
+
+## 0.15.0 — 2026-12-09
+
+A schedule can wait longer, or less, than an hour, and a folded terminal stays folded.
+
+- **A schedule can wait longer, or less, than an hour.** A due run that could not go out for 60 minutes was skipped, whatever the schedule: a morning report into a terminal whose agent worked through the night was given up while the agent was still busy, and a schedule every 30 minutes held its waiting run past the next two, which then ended as one skip. A schedule now has its own limit, a whole number of minutes from 5 to 720 — for now written by an inbox file as `maxWaitMinutes` (left out or `null` = 60; anything else is passed by and named in Settings). The record says the limit it used up — `Waited 180 min: agent is working`; older records still read 60 — and a run sent after a check that did not happen is marked late only past it. Edit and Duplicate keep the limit; the form does not show it yet.
+- **A folded terminal stays folded.** The chevron on a terminal line folded its block for as long as the panel was open; closing the panel or restarting Orca opened every block again, so a list kept short by hand came back long. Which blocks are folded is now kept in the plugin's storage, by the terminal's pane, which Orca keeps across a restart. A terminal whose schedules are all gone is dropped from what is kept the next time a block is folded or opened. Saving a schedule or a one-off send still opens the block it went to, and that block stays open next time too.
+- `orca plugin test` (262 tests) and `orca plugin check`. Neither change was tried in a running Orca before this version.
+
+## 0.14.1 — 2026-12-02
+
+A prompt can say how the last run ended, and terminals in the list stand apart.
+
+- **`{{last_status}}`.** A prompt could carry the last result line's summary and link, but not how that run ended — `Carry on from {{last_result}}` read the same after a run the agent called failed as after one it called ok. `{{last_status}}` is `ok`, `failed` or `skipped`, the line's own words, from the same run as `{{last_result}}` and `{{last_link}}`; a turn that itself failed or was stopped reads `failed` or `stopped`, as its card does. Empty until a run has written a line, so `{{last_status|first run}}` works as for the others. The form's hint under the prompt lists it, and `Goes out as: …` fills it.
+- **A result line without a summary is still the last result.** An agent that ended with `[result k3f9 failed] [end]` — a status and no words — had its status on the card, but `{{last_status}}`, `{{last_result}}` and `{{last_link}}` passed that run over and filled in from an older one: the next prompt read `ok: Merged 2 PRs` after a run that failed. A record now keeps the empty summary of such a line, so the three come from it — the status and the link its own, `{{last_result}}` empty (or the text after `|`). Runs recorded before this stay as they were.
+- **More room between terminals.** In the Schedules tab a folded terminal is its line and one line of text under it (`2 schedules · next tomorrow 07:30`), and the space above that text was close to the space below it — the text read as loose between two terminals. The blocks now stand further apart than the lines of one block; the badges above the list keep their distance.
+- `orca plugin test` (251 tests) and `orca plugin check`. The spacing was not looked at on screen before this version.
 
 ## 0.14.0 — 2026-11-27
 

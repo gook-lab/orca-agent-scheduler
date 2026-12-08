@@ -14,10 +14,11 @@ export type RunRecord = {
   status: Status
   tookMs?: number
   note?: Note
-  /** Sent this long after it fell due. Set only past limits.maxWaitMs — a waiting run is skipped by then, so
-   *  only checks that did not run (the computer asleep, Orca closed) get a run here. */
+  /** Sent this long after it fell due. Set only past the schedule's wait limit (waitLimitMs) — a waiting run is
+   *  skipped by then, so only checks that did not run (the computer asleep, Orca closed) get a run here. */
   lateMs?: number
-  /** What the agent wrote in its result line (Schedule.report). */
+  /** What the agent wrote in its result line (Schedule.report). There for every run that had a line —
+   *  empty when the line had no summary — so it also says that a line was read (src/vars.ts). */
   summary?: string
   link?: string
 }
@@ -62,6 +63,10 @@ export type Schedule = {
   once: boolean
   /** A shell command run before the prompt goes out: exit 0 sends, another exit skips the run ('' = none). */
   precheck: string
+  /** How long a due run may wait for its terminal before it is skipped, in minutes (waitMinutes). Left out =
+   *  limits.maxWaitMs: a schedule into a terminal that works all night can wait longer, one that runs every
+   *  30 minutes shorter, so its runs do not pile into one. */
+  maxWaitMin?: number
   nextRunAt: number | null
   /** Due and waiting for the terminal to be idle (the time it fell due). */
   pendingSince: number | null
@@ -114,7 +119,7 @@ export type Memory = {
 export const newMemory = (): Memory => ({ screens: new Map(), agents: new Map(), asked: new Set(), checked: new Map() })
 
 export const limits = {
-  /** A due run that cannot go out for this long is skipped. */
+  /** A due run that cannot go out for this long is skipped — unless its schedule sets its own (maxWaitMin). */
   maxWaitMs: 60 * 60_000,
   /** A sent run that does not end within this is "no result". */
   resultTimeoutMs: 6 * 3600_000,
@@ -137,6 +142,17 @@ export const limits = {
   lateReportMs: 60 * 60_000,
   historyMax: 30
 }
+
+/** The minutes a schedule's own wait limit may be: long enough for /clear and a quiet minute after it, and no
+ *  longer than the longest interval the form offers. */
+export const waitMinutes = { min: 5, max: 720 } as const
+
+/** A wait limit as given — a whole number of minutes in waitMinutes — else null. */
+export const waitMinutesOf = (v: unknown): number | null =>
+  typeof v === 'number' && Number.isInteger(v) && v >= waitMinutes.min && v <= waitMinutes.max ? v : null
+
+/** How long a due run of this schedule waits for its terminal before it is skipped. */
+export const waitLimitMs = (s: Pick<Schedule, 'maxWaitMin'>): number => (s.maxWaitMin !== undefined ? s.maxWaitMin * 60_000 : limits.maxWaitMs)
 
 export const blankTerminal = (): TerminalRef => ({ handle: '', title: '', agent: 'claude', workspaceId: '', workspace: '', tabId: '', leafId: '' })
 
@@ -238,7 +254,7 @@ async function lateReport(
     status: report.status,
     // How the end was seen stays; only the missing line goes.
     ...(note && note.code !== 'noLine' ? { note: { code: note.code } } : {}),
-    ...(report.summary ? { summary: report.summary } : {}),
+    summary: report.summary,
     ...(report.link ? { link: report.link } : {})
   }
   s.lastStatus = report.status
@@ -260,7 +276,8 @@ function finish(s: Schedule, now: number, ended: Status, endNote?: Note, report?
     ...(s.sentAt !== null ? { tookMs: now - s.sentAt } : {}),
     ...(note ? { note } : {}),
     ...(s.lateMs !== null ? { lateMs: s.lateMs } : {}),
-    ...(report?.summary ? { summary: report.summary } : {}),
+    // Kept even when empty: a line with a status and nothing after it is still this run's result.
+    ...(report ? { summary: report.summary } : {}),
     ...(report?.link ? { link: report.link } : {})
   })
   s.sentAt = null
@@ -382,11 +399,13 @@ export async function tick(list: Schedule[], io: Io, memory: Memory, now: number
     // 3. Due runs — send once the terminal is idle.
     if (s.pendingSince === null) return
     const waitOrGiveUp = (why: NoteCode): void => {
-      if (now - (s.pendingSince ?? now) < limits.maxWaitMs) {
+      const limit = waitLimitMs(s)
+      if (now - (s.pendingSince ?? now) < limit) {
         s.waitNote = { code: why }
         return
       }
-      const note: Note = { code: 'waitedOut', reason: why }
+      // The limit goes with the record: it says how long the run waited, whatever the schedule says later.
+      const note: Note = { code: 'waitedOut', reason: why, minutes: Math.round(limit / 60_000) }
       record(s, { at: now, status: 'skipped', note })
       s.pendingSince = null
       s.waitNote = null
@@ -507,7 +526,7 @@ export async function tick(list: Schedule[], io: Io, memory: Memory, now: number
     }
     s.sentAt = now
     // Catching up on a run whose time passed unchecked — it still goes out once, and says so.
-    s.lateMs = late >= limits.maxWaitMs ? late : null
+    s.lateMs = late >= waitLimitMs(s) ? late : null
     if (s.lateMs !== null) notices.push({ name: s.name, lateMs: s.lateMs })
     // Seeing the turn start is as good as a "working" event — that event may land while the send waits.
     s.sawWorking = r.started

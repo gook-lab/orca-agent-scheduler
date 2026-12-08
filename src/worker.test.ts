@@ -561,6 +561,29 @@ test('schedules stored before the result option load with it off', async () => {
   assert.equal(main.normalize([{ id: 's1', report: true }])[0].report, true)
 })
 
+test('a stored wait limit loads when it is one the panel could save — else the usual limit', () => {
+  const [kept, low, odd, none] = main.normalize([
+    { id: 'a', maxWaitMin: 180 },
+    { id: 'b', maxWaitMin: 2 },
+    { id: 'c', maxWaitMin: '180' },
+    { id: 'd' }
+  ])
+  assert.equal(kept.maxWaitMin, 180)
+  for (const s of [low, odd, none]) assert.equal('maxWaitMin' in s, false, s.id)
+})
+
+test('a save keeps a wait limit it is given, refuses one out of range, and drops it when left out', async () => {
+  fakeCli()
+  const worker = await mountWorker(main, { host: host() })
+  const saved = await worker.request('schedules.save', { ...draft, maxWaitMin: 240 })
+  assert.equal(saved.maxWaitMin, 240)
+  await assert.rejects(worker.request('schedules.save', { ...draft, id: saved.id, maxWaitMin: 1000 }), /^Error: The wait limit is 5–720 minutes$/)
+  assert.equal(((await worker.request('schedules.list')) as Schedule[])[0].maxWaitMin, 240, 'a refused save leaves it as it was')
+  const plain = await worker.request('schedules.save', { ...draft, id: saved.id })
+  assert.equal('maxWaitMin' in plain, false, 'left out — the usual 60 minutes')
+  await worker.deactivate()
+})
+
 const appFile = JSON.stringify({
   schedules: [
     { id: 'ledger', name: 'Ledger update', cron: '3 0,6,12,18 * * *', enabled: true, task: 'ledger', terminal: { handle: 'gone', label: 'Morning (then)', agent: 'claude', tabId: 't1', leafId: 'l1' } },
@@ -711,6 +734,14 @@ test("only a plain file of a sane size is read from OrcaCron's folder", () => {
   // The program running this test is a plain file far past the limit. A pipe is turned away the same
   // way, before the read that would never return.
   assert.equal(read(process.execPath), null)
+})
+
+test('a stored empty summary — a result line with no words — is kept, so the run still counts as one with a line', () => {
+  const [s] = main.normalize([{ id: 's1', history: [{ at: 1, status: 'success', summary: '' }, { at: 0, status: 'success' }] }])
+  assert.deepEqual(s.history, [
+    { at: 1, status: 'success', summary: '' },
+    { at: 0, status: 'success' }
+  ])
 })
 
 test('a stored link that is not a web link is dropped with the rest kept', () => {

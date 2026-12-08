@@ -255,26 +255,27 @@ test('above the list: badges for waiting, running and need attention — nothing
   }
   const off: Schedule = { ...blankSchedule('s3'), name: 'Paused', terminal: { ...open[1] }, enabled: false }
   const badges = (): string[] => view.findAll({ type: 'Badge' }).map((e) => e.text)
-  // What the Schedules tab draws under the search box: the badges if any, then one block per terminal.
+  // What the Schedules tab draws under the search box: the badges if any, then the blocks — one stack that
+  // holds a block per terminal.
   const under = (): string[] => (((view.tree() as Node).children?.[2] as Node).children ?? []).map((c) => (c as Node).type ?? '')
   const texts = (): string[] => view.findAll({ type: 'Text' }).map((e) => plain(e.text))
 
   await view.post('schedules.changed', { schedules: [morning, off] })
-  assert.deepEqual(under(), ['Stack', 'Stack'], 'at rest: the list starts right under the search box')
+  assert.deepEqual(under(), ['Stack'], 'at rest: the list starts right under the search box')
   assert.deepEqual(badges(), [], 'nothing out of the ordinary — no badges')
   // What runs next is on its card and in the status bar; on and off, on the switches.
   assert.equal(texts().some((x) => /Morning report|^Next /.test(x)), false, 'no line above the list repeats the next run — the name is on its switch')
   assert.equal(texts().some((x) => / on$| on · |runs? today|upcoming/i.test(x)), false, 'nor counts what the switches show')
 
   await view.post('schedules.changed', { schedules: [morning, stuck, off] })
-  assert.deepEqual(under(), ['Row', 'Stack', 'Stack'], 'something is going on: its badges come first')
+  assert.deepEqual(under(), ['Row', 'Stack'], 'something is going on: its badges come first')
   assert.deepEqual(badges(), ['1 waiting', '1 need attention'])
   assert.equal(view.findAll({ type: 'Callout' }).filter((c) => c.props.title === 'Check').length, 1, 'orange only for the one counted')
 
   await view.post('schedules.changed', { schedules: [{ ...morning, sentAt: Date.now() }, off] })
   assert.deepEqual(badges(), ['1 running'])
   await view.post('schedules.changed', { schedules: [morning, off] })
-  assert.deepEqual(under(), ['Stack', 'Stack'], 'over: the badges go, and their line with them')
+  assert.deepEqual(under(), ['Stack'], 'over: the badges go, and their line with them')
   await view.unmount()
 })
 
@@ -465,6 +466,78 @@ test('folding a block leaves a one-line summary', async () => {
   await view.unmount()
 })
 
+test('a folded block is still folded when the panel opens again — pressed back and forth, the last press holds', async () => {
+  const h = host()
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  const first = await mount(panel, { host: h })
+  await first.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  await first.press(first.findAll({ label: 'Collapse' })[0])
+  await first.press({ label: 'Expand' })
+  await first.press(first.findAll({ label: 'Collapse' })[0])
+  assert.equal(first.find({ label: 'Check s1' }), null, 'folded after the third press')
+  assert.ok(first.find({ label: 'Check s2' }))
+  assert.deepEqual(first.persisted.storage.foldedTerminals, ['l1'], 'kept by pane id')
+  await first.unmount()
+
+  const again = await mount(panel, { host: h })
+  await again.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  assert.equal(again.find({ label: 'Check s1' }), null, 'still folded')
+  assert.ok(again.find({ text: '1 schedule · next tomorrow 09:00' }))
+  assert.ok(again.find({ label: 'Check s2' }), 'the other block as it was left')
+  await again.press({ label: 'Expand' })
+  assert.ok(again.find({ label: 'Check s1' }))
+  assert.deepEqual(again.persisted.storage.foldedTerminals, [])
+  await again.unmount()
+})
+
+test('only blocks still in the list are kept folded — a terminal whose schedules are gone drops out', async () => {
+  const view = await mount(panel, { host: host({}, { storage: { foldedTerminals: ['l1', 'closed-long-ago'] } }) })
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  await view.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  assert.equal(view.find({ label: 'Check s1' }), null, 'the kept fold applies')
+  await view.press({ label: 'Collapse' })
+  assert.deepEqual(view.persisted.storage.foldedTerminals, ['l1', 'l2'])
+  await view.unmount()
+})
+
+test('a send from the Terminals tab opens its folded block, and it stays open next time', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }, { storage: { foldedTerminals: ['l2'] } }) })
+  const s: Schedule = { ...blankSchedule('s2'), name: 'Check s2', terminal: { ...open[1] }, nextRunAt: at(9, 0, 1) }
+  await view.post('schedules.changed', { schedules: [s] })
+  assert.equal(view.find({ label: 'Check s2' }), null)
+  await view.select({ type: 'Tabs' }, 'terminals')
+  await view.press(view.findAll({ label: 'Send once' })[2])
+  await view.type({ label: 'Prompt' }, 'Summarise the open PRs')
+  await view.press({ text: 'Send' })
+  assert.equal(saved.length, 1)
+  assert.ok(view.find({ label: 'Check s2' }), 'shown where it went')
+  assert.deepEqual(view.persisted.storage.foldedTerminals, [])
+  await view.unmount()
+})
+
+test('blocks stand further apart than the lines of one block — a folded block and its summary read as one', async () => {
+  const view = await mount(panel, { host: host() })
+  const on = (id: string, i: number): Schedule => ({ ...blankSchedule(id), name: `Check ${id}`, terminal: { ...open[i] }, nextRunAt: at(9, 0, 1) })
+  await view.post('schedules.changed', { schedules: [on('s1', 0), on('s2', 1)] })
+  for (const chevron of view.findAll({ label: 'Collapse' })) await view.press(chevron)
+  assert.equal(view.findAll({ type: 'Text', text: '1 schedule · next tomorrow 09:00' }).length, 2, 'both folded')
+  type Node = { type?: string; props?: { gap?: string }; children?: Node[] }
+  const list = (view.tree() as Node).children?.[2]
+  const blocks = list?.children?.at(-1)
+  assert.deepEqual(
+    blocks?.children?.map((b) => [b.type, b.props?.gap]),
+    [
+      ['Stack', 'xs'],
+      ['Stack', 'xs']
+    ],
+    'the summary sits close under its terminal line'
+  )
+  assert.deepEqual([blocks?.type, blocks?.props?.gap], ['Stack', 'lg'], 'and the next terminal is clearly further away')
+  assert.equal(list?.props?.gap, 'md', 'the badges above keep their distance from the first block')
+  await view.unmount()
+})
+
 test('a block reads as one terminal — its title first, its workspace after; the chevron folds it, ↗ shows it in Orca', async () => {
   const focused: string[] = []
   const view = await mount(panel, { host: host({ focused }) })
@@ -544,6 +617,32 @@ test('the sent group counts sends still waiting apart from those sent', async ()
   assert.deepEqual(title(), ['Waiting to send 1 · Sent 2'])
   await view.post('schedules.changed', { schedules: [done('d1', 3), done('d2', 1)] })
   assert.deepEqual(title(), ['Sent 2 · last today 12:03'])
+  await view.unmount()
+})
+
+test('a wait limit set from the inbox stays through Edit and Duplicate; a schedule without one sends none', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }) })
+  const s: Schedule = { ...blankSchedule('s1'), name: 'Night check', terminal: { ...open[0] }, cron: '0 9 * * 1-5', prompt: 'Check', maxWaitMin: 240 }
+  const { maxWaitMin: _limit, ...rest } = s
+  const plainOne: Schedule = { ...rest, id: 's2', name: 'Plain' }
+  await view.post('schedules.changed', { schedules: [s, plainOne] })
+  await unfold(view)
+  await act(view, 'Edit', 0)
+  await view.press({ text: 'Save' })
+  await act(view, 'Duplicate', 0)
+  await view.press({ text: 'Create schedule' })
+  await act(view, 'Edit', 1)
+  await view.press({ text: 'Save' })
+  assert.deepEqual(
+    saved.map((d) => [d.name, d.maxWaitMin]),
+    [
+      ['Night check', 240],
+      ['Night check copy', 240],
+      ['Plain', undefined]
+    ]
+  )
+  assert.equal('maxWaitMin' in saved[2], false)
   await view.unmount()
 })
 
@@ -1482,7 +1581,8 @@ test('a folded card says why a run never went out, or how it was lost — what t
       card('unsent', { status: 'failed', note: { code: 'sendFailed', detail: 'terminal_handle_stale' } }),
       card('closed', { status: 'aborted', tookMs: 60_000, note: { code: 'closed' } }),
       card('said', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' }, summary: 'The build broke' }),
-      card('seen', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' } })
+      card('seen', { status: 'failed', tookMs: 60_000, note: { code: 'byScreen' } }),
+      card('wordless', { status: 'noResult', tookMs: 360 * 60_000, note: { code: 'timeout' }, summary: '' })
     ]
   })
   assert.deepEqual(word('Skipped'), ['warning', 'neutral'], 'given up after an hour — orange; an agent with nothing to do — a plain word')
@@ -1493,6 +1593,7 @@ test('a folded card says why a run never went out, or how it was lost — what t
   assert.equal(shown('Terminal closed — result unknown').length, 1)
   assert.equal(shown('The build broke').length, 1, 'what the agent wrote comes first')
   assert.equal(shown('by screen').length, 0, 'how an end was seen is not a reason')
+  assert.equal(shown('Did not finish within 6 hours').length, 1, 'a result line with no words says nothing — what the plugin knows stands in')
 
   await unfold(view)
   assert.equal(shown('Waited 60 min: agent is working').length, 0, 'opened, the reason is in the record line — once')
@@ -1689,7 +1790,7 @@ test('a prompt with variables shows how it would go out now — the last result,
     ...blankSchedule('s1'),
     name: 'PR review',
     terminal: { ...open[1] },
-    prompt: 'Carry on from {{last_result|nothing}} with {{precheck}}',
+    prompt: 'Carry on from {{last_result|nothing}} ({{last_status}}) with {{precheck}}',
     precheck: 'gh pr list',
     report: true,
     nextRunAt: Date.now() + 3600_000,
@@ -1700,9 +1801,9 @@ test('a prompt with variables shows how it would go out now — the last result,
   await unfold(view)
   await act(view, 'Edit', 0)
   const preview = () => view.findAll({ type: 'Text' }).map((e) => plain(e.text)).find((x) => x.startsWith('Goes out as:')) ?? null
-  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 with (what the precheck prints)')
+  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 (ok) with (what the precheck prints)')
   await view.press({ type: 'Button', text: 'Try it now' })
-  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 with #12; #15')
+  assert.equal(preview(), 'Goes out as: Carry on from Reviewed #9 (ok) with #12; #15')
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })

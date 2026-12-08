@@ -14,10 +14,10 @@ const written = {
   target: { workspace: '/Users/me/code/app', agent: 'claude' }
 }
 /** The same, as it is read. */
-const item: Item = { ...written, target: { ...written.target, title: '' }, once: false, newConversation: false, askResult: true, enabled: true }
+const item: Item = { ...written, target: { ...written.target, title: '' }, once: false, newConversation: false, askResult: true, enabled: true, maxWaitMinutes: null }
 /** One prompt for the open conversation — no times, and the name may be left out. */
 const ping = { id: 'orca-bot:ping-1', source: 'Orca bot', once: true, prompt: 'The deploy finished — check the smoke tests.\nThen stop.', target: written.target }
-const pingItem: Item = { ...ping, name: 'The deploy finished — check the smoke t…', cron: '', target: item.target, newConversation: false, askResult: false, enabled: true }
+const pingItem: Item = { ...ping, name: 'The deploy finished — check the smoke t…', cron: '', target: item.target, newConversation: false, askResult: false, enabled: true, maxWaitMinutes: null }
 
 const live = (handle: string, agent: string | null, workspaceId: string, title = handle): LiveTerminal => ({
   handle,
@@ -72,7 +72,11 @@ test('a file that cannot be used says which part is wrong, and does not stop the
     [{ ...written, prompt: '' }, 'prompt'],
     [{ ...written, target: { agent: 'claude' } }, 'workspace'],
     [{ ...written, target: { workspace: '/x', agent: 'aider' } }, 'agent'],
-    [{ ...written, target: 'claude' }, 'workspace']
+    [{ ...written, target: 'claude' }, 'workspace'],
+    [{ ...written, maxWaitMinutes: 4 }, 'maxWait'],
+    [{ ...written, maxWaitMinutes: 721 }, 'maxWait'],
+    [{ ...written, maxWaitMinutes: 90.5 }, 'maxWait'],
+    [{ ...written, maxWaitMinutes: '180' }, 'maxWait']
   ]
   for (const [value, code] of bad) assert.deepEqual(entriesFrom([file('a.json', value)], now), [{ file: 'a.json', problem: code }])
   assert.deepEqual(
@@ -315,6 +319,18 @@ test('a one-off still waiting takes the writer\'s correction; deleted cancels it
   assert.equal((await run([], cancelled.seen, entries(ping))).added.length, 1)
 })
 
+test('a one-off waits as long as its maxWaitMinutes says — corrected while it waits, left out it is the usual 60', async () => {
+  const first = await run([], {}, entries({ ...ping, maxWaitMinutes: 180 }))
+  const [s] = first.list
+  assert.equal(s.maxWaitMin, 180)
+  await run(first.list, first.seen, entries({ ...ping, maxWaitMinutes: 20 }))
+  assert.equal(s.maxWaitMin, 20)
+  await run(first.list, { [ping.id]: { item: { ...pingItem, maxWaitMinutes: 20 } } }, entries(ping))
+  assert.equal('maxWaitMin' in s, false)
+  assert.equal('maxWaitMin' in (await run([], {}, entries(ping))).list[0], false)
+  assert.deepEqual(entries({ ...ping, maxWaitMinutes: 2 }), [{ file: '0.json', problem: 'maxWait' }])
+})
+
 test('an id is a schedule or a one-off, not both — the file that switches is passed by', async () => {
   const first = await run([], {}, entries(written))
   const asOnce = await run(first.list, first.seen, entries({ ...written, once: true }))
@@ -340,6 +356,36 @@ test('a one-off with no terminal yet takes one while it waits — not once it ha
   assert.deepEqual(after.log, [])
   const found = await run(first.list, first.seen, entries(ping))
   assert.equal(found.list[0].terminal.handle, 'h1')
+})
+
+test('maxWaitMinutes sets how long its runs wait for the terminal — left out or null is the usual 60', async () => {
+  const [e] = entries({ ...written, maxWaitMinutes: 180 })
+  assert.deepEqual('item' in e && e.item, { ...item, maxWaitMinutes: 180 })
+  const [plain] = entries({ ...written, maxWaitMinutes: null })
+  assert.deepEqual('item' in plain && plain.item, item)
+
+  const first = await run([], {}, entries({ ...written, maxWaitMinutes: 180 }))
+  const [s] = first.list
+  assert.equal(s.maxWaitMin, 180)
+  // Changed in the file — replaced; the file then leaves it out — back to the usual limit.
+  await run(first.list, first.seen, entries({ ...written, maxWaitMinutes: 20 }))
+  assert.equal(s.maxWaitMin, 20)
+  const second = await run(first.list, { [written.id]: { item: { ...item, maxWaitMinutes: 20 } } }, entries(written))
+  assert.equal('maxWaitMin' in second.list[0], false)
+
+  // A person's limit stands while the file's field stays as it was.
+  const kept = await run([], {}, entries(written))
+  kept.list[0].maxWaitMin = 300
+  await run(kept.list, kept.seen, entries({ ...written, prompt: 'Changed ask' }))
+  assert.equal(kept.list[0].maxWaitMin, 300)
+})
+
+test('an item stored before maxWaitMinutes existed reads as one without it — the same file is not new', async () => {
+  const { maxWaitMinutes: _gone, ...older } = item
+  const seen = seenFrom({ [written.id]: { item: older } })
+  assert.deepEqual(seen, { [written.id]: { item } })
+  const r = await run([], seen, entries(written))
+  assert.deepEqual([r.list, r.log], [[], []], 'a schedule deleted in the panel stays deleted')
 })
 
 test('what storage holds about the inbox is read loosely', () => {

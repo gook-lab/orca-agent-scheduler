@@ -163,6 +163,8 @@ export default defineCheck({
   result: { results, storage: { onboarded: true }, requests: answered(withResult) },
   stuck: { results, storage: { onboarded: true }, requests: answered(stuck, terminals.slice(0, 2)) },
   inbox: { results, storage: { onboarded: true }, requests: answered(fromInbox) },
+  // The usual day with the Review terminal folded in an earlier run — kept in storage by pane id.
+  folded: { results, storage: { onboarded: true, foldedTerminals: ['leaf-h2'] }, requests: answered(open) },
   busy: { results, storage: { onboarded: true, schedules } },
   korean: { results, storage: { onboarded: true, langPref: 'ko' }, requests: answered(caughtUp) }
 })

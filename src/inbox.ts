@@ -4,7 +4,7 @@
 // last item applied per id is remembered in the plugin's storage instead (README "Inbox").
 // An item marked `once` is not a schedule but one prompt: it goes out when its terminal is next idle, and
 // the same memory is what keeps a file that stays in the folder from being sent a second time.
-import { type LiveTerminal, type Schedule, type TerminalRef, blankSchedule, blankTerminal, nextAfter, sameTerminal } from './engine'
+import { type LiveTerminal, type Schedule, type TerminalRef, blankSchedule, blankTerminal, nextAfter, sameTerminal, waitMinutesOf } from './engine'
 import { parseCron } from './cron'
 import { agentKind } from './screen'
 import { firstLine } from './text'
@@ -37,10 +37,12 @@ export type Item = {
   /** Ask for a one-line result (Schedule.report). */
   askResult: boolean
   enabled: boolean
+  /** How long a due run waits for the terminal, in minutes (Schedule.maxWaitMin); null = the usual 60. */
+  maxWaitMinutes: number | null
 }
 
 /** Why a file was passed by — worded by src/i18n.ts for the log and Settings. */
-export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'duplicate'
+export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'maxWait' | 'duplicate'
 
 export type Entry = { file: string } & ({ item: Item } | { remove: string } | { problem: ProblemCode })
 
@@ -96,6 +98,9 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
   if (!workspace) return 'workspace'
   const agent = agentKind(text(t?.agent).trim())
   if (!agent) return 'agent'
+  // Left out or null is the usual limit; anything else must be one the panel could save.
+  const maxWaitMinutes = v.maxWaitMinutes === undefined || v.maxWaitMinutes === null ? null : waitMinutesOf(v.maxWaitMinutes)
+  if (maxWaitMinutes === null && v.maxWaitMinutes !== undefined && v.maxWaitMinutes !== null) return 'maxWait'
   return {
     id,
     source: text(v.source).trim().slice(0, 60),
@@ -110,7 +115,8 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
     // On unless the file says no — as a new schedule in the form; a one-off asks only when the file says
     // so, as Send once.
     askResult: once ? v.askResult === true : v.askResult !== false,
-    enabled: once || v.enabled !== false
+    enabled: once || v.enabled !== false,
+    maxWaitMinutes
   }
 }
 
@@ -237,6 +243,7 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
           cron: '',
           prompt: item.prompt,
           report: item.askResult,
+          ...(item.maxWaitMinutes !== null ? { maxWaitMin: item.maxWaitMinutes } : {}),
           once: true,
           // Due from the moment it is read: it goes out once the terminal is idle, or is given up like any
           // run that waited too long.
@@ -251,6 +258,8 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
         s.name = item.name
         s.prompt = item.prompt
         s.report = item.askResult
+        if (item.maxWaitMinutes === null) delete s.maxWaitMin
+        else s.maxWaitMin = item.maxWaitMinutes
         if (!before || !same(before.target, item.target)) {
           const ref = terminalFor(item.target, await places())
           if (!sameTerminal(ref, s.terminal)) s.terminal = ref
@@ -276,6 +285,7 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
         enabled: item.enabled,
         clearFirst: item.newConversation,
         report: item.askResult,
+        ...(item.maxWaitMinutes !== null ? { maxWaitMin: item.maxWaitMinutes } : {}),
         nextRunAt: item.enabled ? nextAfter(item.cron, now) : null,
         source: { id: item.id, by: item.source }
       }
@@ -290,6 +300,10 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
       if (changed('prompt')) s.prompt = item.prompt
       if (changed('newConversation')) s.clearFirst = item.newConversation
       if (changed('askResult')) s.report = item.askResult
+      if (changed('maxWaitMinutes')) {
+        if (item.maxWaitMinutes === null) delete s.maxWaitMin
+        else s.maxWaitMin = item.maxWaitMinutes
+      }
       if (changed('cron')) s.cron = item.cron
       if (changed('enabled')) {
         s.enabled = item.enabled

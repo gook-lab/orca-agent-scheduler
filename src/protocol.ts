@@ -13,6 +13,9 @@ export type ScheduleDraft = Pick<Schedule, 'name' | 'terminal' | 'cron' | 'promp
   once?: boolean
   /** Shell command run before sending (Schedule.precheck); left out = none. Not for Send once. */
   precheck?: string
+  /** How long a due run waits for the terminal, in minutes (Schedule.maxWaitMin); left out = the usual 60.
+   *  Not for Send once. */
+  maxWaitMin?: number
 }
 
 /** An agent terminal the panel can offer (only the worker can run the Orca CLI). */

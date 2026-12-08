@@ -15,6 +15,12 @@ test('failed and skipped are read as said; a result without a link has none', ()
   assert.deepEqual(readReport(['• [result k3f9 skipped] Nothing new since yesterday [end]'], 'k3f9'), { status: 'skipped', summary: 'Nothing new since yesterday' })
 })
 
+test('a line with a status and no summary is still a result — the summary is empty, the link is kept', () => {
+  assert.deepEqual(readReport(['⏺ [result k3f9 ok] [end]'], 'k3f9'), { status: 'success', summary: '' })
+  assert.deepEqual(readReport(['⏺ [result k3f9 failed][end]'], 'k3f9'), { status: 'failed', summary: '' })
+  assert.deepEqual(readReport(['⏺ [result k3f9 ok] [link] https://example.com/pr/9 [end]'], 'k3f9'), { status: 'success', summary: '', link: 'https://example.com/pr/9' })
+})
+
 test('a line wrapped to the terminal width is put back — the summary with spaces, the link without', () => {
   const r = readReport(
     [

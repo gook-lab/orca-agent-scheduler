@@ -30,7 +30,7 @@ Orca has scheduled runs of its own (`orca automations`, Automations in the app).
 | Where the prompt goes | A session the automation starts (new worktree, or an existing workspace) | A terminal you picked, with its conversation so far |
 | When it goes out | At the set time | At the set time, once that terminal is idle: still screen, empty input box, no dialog (below) |
 | What comes back | The run in Orca's automation history | A one-line result on the card — status, summary, link — and notices |
-| Carrying on from the last run | — | `{{last_result}}`, `{{last_link}}`, `{{last_run}}` in the prompt |
+| Carrying on from the last run | — | `{{last_status}}`, `{{last_result}}`, `{{last_link}}`, `{{last_run}}` in the prompt |
 | A condition first | `--precheck` | **Precheck**, whose output can go into the prompt as `{{precheck}}` |
 | From a bot or another agent | `orca automations create` — a session of its own | A JSON file in the inbox: a schedule, or one prompt slipped into your open conversation when it is idle |
 
@@ -58,7 +58,7 @@ At the set time the run becomes due and is checked every 30 seconds. The prompt 
 | No other schedule sent to this terminal in the same check | Two prompts would land in one turn |
 | No other schedule's run is still going in this terminal | Its end would be read off this run's reply. A run that went silent is closed within 3 minutes, so the wait is short |
 
-A run that waits more than 60 minutes is skipped, with the reason it was waiting.
+A run that waits more than 60 minutes is skipped, with the reason it was waiting. A schedule can set its own limit, a whole number of minutes from 5 to 720: longer for a terminal whose agent works through the night, shorter for one that runs every 30 minutes — a run still waiting when the next falls due stands for that one too, so with the usual hour several of its runs end as one skip. The record says the limit it used up (`Waited 180 min: agent is working`), and a run sent after a check that did not happen (the computer asleep) counts as late only past that limit. For now an inbox file sets it ([`maxWaitMinutes`](#file-format--one-schedule-per-file)); the form does not show it yet, and Edit and Duplicate keep it.
 
 **Send now** (▷ on a card) and **Send once** are asked for by a person who is looking at the terminal. For them the screen has to be still for 5 seconds, not a minute, and a working report from Orca counts only that long as well: an agent in a turn changes its screen every second or two (its elapsed-time lines tick), while a report whose end never came would keep the run waiting for 3 minutes on an idle terminal. For the first two minutes the run is looked at again every 3 seconds while it waits for something that ends by itself. Text in the input box and a dialog still hold it. On an idle terminal the prompt goes out within seconds; behind a working agent, seconds after it stops (Claude Code, 2026-11-18: 5.5 s on a terminal opened a moment ago; 7 s after the end of a turn, both one that wrote an answer and one that ran a 25-second command printing nothing).
 
@@ -116,14 +116,15 @@ For example `gh pr list --search "review-requested:@me" --json number -q '.[].nu
 |---|---|
 | `{{date}}` · `{{time}}` | The local date (`2026-11-25`) and time (`09:00`) when the prompt goes out |
 | `{{last_run}}` | When the last run of this schedule that went out was sent (`2026-11-24 09:00`) |
-| `{{last_result}}` · `{{last_link}}` | The summary and link of the newest result line — the two from the same run |
+| `{{last_status}}` · `{{last_result}}` · `{{last_link}}` | The newest result line: how that run ended (`ok`, `failed` or `skipped`, the line's own words), its summary and its link — the three from the same run |
 | `{{precheck}}` | What the precheck printed (stdout, else stderr) |
 
 - `{{last_result|nothing yet}}` uses the text after `|` when the value is empty — the first run, or a run whose agent wrote no line.
 - A value goes in as one line: its lines are joined with `; `, since a line break could reach the input box as Enter and send half the prompt. It is cut at 2,000 characters.
 - A name this version does not know stays as typed. The saved prompt keeps its variables; the card shows them unfilled.
 - The form shows the prompt as it would go out now (`Goes out as: …`), from this schedule's history; `{{precheck}}` shows what Try it now printed, or a placeholder until it is tried.
-- The result line comes from **Ask for a one-line result** (next section); without it `{{last_result}}` and `{{last_link}}` stay empty.
+- The result line comes from **Ask for a one-line result** (next section); without it `{{last_status}}`, `{{last_result}}` and `{{last_link}}` stay empty.
+- `{{last_status}}` is the status the card shows for that run, so a turn that itself failed or was stopped reads `failed` or `stopped` whatever its line said. `Yesterday ended {{last_status|without a result}}: {{last_result}}` tells the agent whether it carries on from finished work or from a failure. A newer run that left no line — one that never went out, or timed out — is passed over by all three. A line with a status and no summary (`[result k3f9 ok] [end]`) still counts as the newest: `{{last_status}}` and `{{last_link}}` are its own, and `{{last_result}}` is empty.
 
 ## Result — a last line the agent writes
 
@@ -168,11 +169,11 @@ The calendar icon in the right sidebar opens the **Agent Scheduler** panel. It i
 | Title row | **Agent Scheduler**, then New schedule (+), Send once (›), Reload terminals (a spinner while the list is read) and Settings. Settings and the form keep the same row: their title on the left, × on the right, a line under it |
 | Tabs and search | **Schedules N** and **Terminals N**. Entering Terminals reads the terminal list afresh (the reload button spins meanwhile; what is there stays visible). The search box under them filters both, by terminal title, workspace, agent or schedule name, and opens a folded block that holds a match; a search that hides everything says so with **Clear search** |
 | Schedules | Badges for what is out of the ordinary — waiting, running, need attention — and nothing above the list while every schedule is at rest; then one block per terminal. What runs next is on each card and in Orca's status bar, and the switches say what is on. With nothing scheduled, one line and an **Open Terminals** button |
-| Terminal line | The agent's mark (Claude Code ✳, Codex `>_`, Gemini CLI ✦), a green dot while the terminal is open, the terminal's title, then its workspace in grey — the order of the form's terminal list. A block is one terminal with its schedules, not a workspace: the buttons on its line act on that terminal alone. Of the room left for words the shorter of the two keeps its width — the workspace up to a third, the title up to two thirds — and the other takes what is left, ending in … when it runs out. In a block the chevron folds it; a folded block reads `2 schedules · next tomorrow 09:00`. ↗ brings Orca to that terminal (`orca terminal switch`). Then **Send once** — one prompt to this terminal only, apart from its schedules — and **New schedule for this terminal** |
+| Terminal line | The agent's mark (Claude Code ✳, Codex `>_`, Gemini CLI ✦), a green dot while the terminal is open, the terminal's title, then its workspace in grey — the order of the form's terminal list. A block is one terminal with its schedules, not a workspace: the buttons on its line act on that terminal alone. Of the room left for words the shorter of the two keeps its width — the workspace up to a third, the title up to two thirds — and the other takes what is left, ending in … when it runs out. In a block the chevron folds it; a folded block reads `2 schedules · next tomorrow 09:00`, and stays folded the next time the panel opens, also after Orca restarts. ↗ brings Orca to that terminal (`orca terminal switch`). Then **Send once** — one prompt to this terminal only, apart from its schedules — and **New schedule for this terminal** |
 | Schedule in a block | A card on a filled surface with a line around it, folded until it is opened. At its left a round mark for a glance down the list: what is going on now — running ▸, a person must act !, waiting to send … — else how the last run went — ✓ succeeded or done, ✕ failed, – skipped (grey when the agent's result says there was nothing to do, orange when the run waited 60 minutes and never went out), ? stopped at a question — a dot when it has not run yet, and an empty circle when the schedule is off. Folded, one column beside the mark so every line starts at the same edge: the switch with the name; the next run with the time left (`next today 19:13 · in 2h 33m`) and two buttons, send now (▷) and open (⌄); then how the last run went as a word in the mark's colour with when and how long — in seconds under a minute — (in its place a spinner while a run is going, and `Waiting to send` with the reason while one waits — the last run then opens with the card), and under it — when that run failed, timed out, was stopped, ended at a question or never went out — one line of why, cut where it runs out: what the agent wrote, else what the plugin knows (`Waited 60 min: agent is working`, `Send failed: …`) — a schedule that has not run yet ends after two lines. Opened in place: the result as a badge, what the agent wrote and its link when the schedule asks for a result, how the run's end was seen, the rule (with `/clear` when it clears first, and the precheck command when there is one), the start of the prompt, **Edit**, **Duplicate** and **Delete**, and the history (the newest 30 runs). A schedule that came from the inbox says so in grey under its other lines — `From Orca bot · inbox` — folded or open, and the search finds it by that name. **Send now** is one run at a time: it is off while the schedule waits to send or its run is going, and when its terminal is closed, and the tooltip says which. **Delete** asks in the card first, in the buttons' place, with how many past results go with it; Undo then stays for 8 seconds in the deleted schedule's place. A run waiting its turn says `Waiting to send` and the reason, in the same column; an orange warning appears only when a person must act (the same ones counted on top and in the status bar), with the next step beside it — **Pick a terminal**, or **Show this terminal in Orca** to answer a dialog or clear the input box — and both show on a folded card too |
 | Sent records | One-off sends are folded under their terminal as `Sent N · last today 12:03`. Ones not sent yet are counted apart — `Waiting to send 1 · Sent 2` — so a send stuck on a closed terminal never reads as sent. A new send opens the group and it stays open when that send ends. A finished one shows its result as a schedule's does — how long it took, why it failed, the summary and link. The newest 20 finished ones are kept |
 | Terminals | Every open agent terminal, each on the same line as above. With none, it says to run claude, codex or gemini in an Orca terminal, with a reload button (the form's terminal picker says the same). When the worker found no Orca CLI it says that instead, since no terminal could show up. A terminal with schedules shows `Schedules N`; pressing it opens that block on the Schedules tab |
-| Settings | Language (same as Orca, English or Korean); **How sending works** — the rule for sending (checked every 30 seconds; nothing new for a minute with an empty input box; skipped after 60 minutes of waiting); Show the introduction again; **What's new**, which opens the release notes; **Inbox** — the folder, how many schedules came from it (one-offs are sent records and not counted), and the files of the last check that could not be used, each with the reason; and Import from OrcaCron when that app's schedules are on this computer |
+| Settings | Language (same as Orca, English or Korean); **How sending works** — the rule for sending (checked every 30 seconds; nothing new for a minute with an empty input box; skipped after 60 minutes of waiting, or as long as the schedule sets); Show the introduction again; **What's new**, which opens the release notes; **Inbox** — the folder, how many schedules came from it (one-offs are sent records and not counted), and the files of the last check that could not be used, each with the reason; and Import from OrcaCron when that app's schedules are on this computer |
 
 Until the worker first answers, both tabs show a loading placeholder rather than an empty list, and the tab names carry no number (a 0 would read as none).
 
@@ -232,6 +233,7 @@ Any name ending in `.json`; the `id` inside is what counts.
 | `newConversation` | **Start a new conversation** (`/clear` first). Left out = off |
 | `askResult` | **Ask for a one-line result**. Left out = on, as for a new schedule in the form |
 | `enabled` | Left out = on: a schedule from the inbox arrives switched on and runs at its next time, unlike one imported from OrcaCron. `false` brings it in switched off, for a person to turn on |
+| `maxWaitMinutes` | How long a due run waits for the terminal before it is skipped, a whole number from 5 to 720. Left out or `null` = 60 |
 
 To remove the schedule, write `{ "id": "orca-bot:auto_7f3a", "deleted": true }` under the same or another name. Deleting the file does nothing: the schedule stays, and is no longer updated.
 
@@ -250,7 +252,7 @@ The writer has no terminal to point at, so it says where the work belongs:
 | `title` | Optional: only the terminal with this title (letter case aside) — the title on the terminal's line in this panel, which is the one the agent sets and changes as it works, not the name of the tab |
 
 - Exactly one open terminal in that workspace runs that agent: the schedule goes on it, as if picked in the form.
-- None, or more than one: the schedule arrives without a terminal. Its card says so in orange — `No single Claude Code terminal to send to in app (none open, or several)` — with **Pick a terminal**, and a run that falls due waits like one whose terminal was closed (skipped after 60 minutes). Between two terminals nothing is guessed: with `newConversation` a wrong guess would erase a conversation.
+- None, or more than one: the schedule arrives without a terminal. Its card says so in orange — `No single Claude Code terminal to send to in app (none open, or several)` — with **Pick a terminal**, and a run that falls due waits like one whose terminal was closed (skipped after 60 minutes, or its `maxWaitMinutes`). Between two terminals nothing is guessed: with `newConversation` a wrong guess would erase a conversation.
 - A schedule without a terminal is matched again at every check, and takes the terminal once exactly one fits — start `claude` in that workspace and it goes there by itself.
 - Once it has a terminal — matched or picked — it keeps it like any other schedule. The target is looked at again only when the writer changes it.
 
@@ -283,13 +285,14 @@ A writer with one thing to say to the conversation you already have open — "th
 }
 ```
 
-It is Send once from outside. The prompt is due from the check that reads the file, goes out under the idle check — the full minute of stillness, an empty input box, no dialog — and stays as a sent record under its terminal, with `From Orca bot · inbox` beside it. A notification says it came in (`Orca bot queued a prompt to send once: …`). A terminal that stays busy for 60 minutes skips it, like any waiting run.
+It is Send once from outside. The prompt is due from the check that reads the file, goes out under the idle check — the full minute of stillness, an empty input box, no dialog — and stays as a sent record under its terminal, with `From Orca bot · inbox` beside it. A notification says it came in (`Orca bot queued a prompt to send once: …`). A terminal that stays busy for 60 minutes — or the file's `maxWaitMinutes` — skips it, like any waiting run.
 
 | Field | For a one-off |
 |---|---|
-| `id` · `source` · `prompt` · `target` | As for a schedule. A target that fits no single terminal waits for one in the same way, for up to 60 minutes |
+| `id` · `source` · `prompt` · `target` | As for a schedule. A target that fits no single terminal waits for one in the same way, for up to 60 minutes (or `maxWaitMinutes`) |
 | `name` | Optional — left out, the first line of the prompt names the record |
 | `askResult` | Left out = off, as for Send once in the form. `true` asks for the one-line result |
+| `maxWaitMinutes` | As for a schedule: how long it waits for the terminal, 5 to 720. Left out or `null` = 60 |
 | `cron` · `newConversation` · `enabled` | Not read. There are no times; a one-off carries on the conversation in that terminal and cannot send `/clear`; and it has no switch — to stop one that still waits, write `"deleted": true` or delete its record in the panel |
 
 An `id` is sent once:
@@ -340,8 +343,8 @@ Up to 200 files are read, in name order, each up to 256 KB; only plain files are
 | `terminal:read` | Reading the chosen terminal's screen for the idle check, dialogs and the end |
 | `agent:read` | Agent status events for the end |
 | `workspace:read` | Workspace names in the terminal menu |
-| `storage:own` | Schedules and the language setting |
-| `notifications:show` | A run that needs a person, one that failed (its precheck included), was stopped, timed out or was skipped after 60 minutes, and one sent late |
+| `storage:own` | Schedules, the language setting, and which terminal blocks are folded |
+| `notifications:show` | A run that needs a person, one that failed (its precheck included), was stopped, timed out or was skipped after waiting 60 minutes (or its own limit), and one sent late |
 
 Sending, showing a terminal and the terminal list go through the Orca CLI, so they do not appear as permissions. The worker runs as a trusted Node process under your account, as the approval text says, which is what lets it run the CLI. The same access reads two things outside the plugin's own storage, and writes to neither: `~/.orca-cron/schedules.json` for Import from OrcaCron, and the `*.json` files in `~/.orca-agent-scheduler/inbox`, where a bot or an agent leaves schedules ([Inbox](#inbox--schedules-written-from-outside-as-json-files)). It also runs a schedule's precheck command — one you typed, never one from a file — in your login shell. Apart from what that command does, the worker reads and writes no other file.
 

@@ -1,5 +1,6 @@
 // Variables in a prompt, filled in when the run goes out — README "Prompt variables".
 import type { RunRecord } from './engine'
+import type { Status } from './i18n'
 
 export type VarContext = {
   now: number
@@ -9,7 +10,7 @@ export type VarContext = {
   precheck?: string
 }
 
-export const varNames = ['date', 'time', 'last_run', 'last_result', 'last_link', 'precheck'] as const
+export const varNames = ['date', 'time', 'last_run', 'last_status', 'last_result', 'last_link', 'precheck'] as const
 export type VarName = (typeof varNames)[number]
 
 /** A filled-in value may hold at most this many characters; the rest is cut with … */
@@ -19,8 +20,13 @@ const pad2 = (n: number): string => String(n).padStart(2, '0')
 const day = (d: Date): string => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`
 const hm = (d: Date): string => `${pad2(d.getHours())}:${pad2(d.getMinutes())}`
 
-/** The run in which the agent last wrote a result line — its summary and link go together. */
+/** The run in which the agent last wrote a result line — its status, summary and link go together. A record
+ *  has a summary exactly when its run had a line; a line without one leaves it empty (engine `finish`). */
 const lastTold = (history: readonly RunRecord[]): RunRecord | undefined => history.find((r) => r.summary !== undefined)
+
+/** How a run with a result line ended, in the words of the line itself — the prompt is read by an agent, in
+ *  any language. A turn that failed or was stopped keeps that over what its line said (engine `finish`). */
+const told: Partial<Record<Status, string>> = { success: 'ok', failed: 'failed', skipped: 'skipped', aborted: 'stopped' }
 
 /** The newest run that went out: only a run that was sent has a duration. */
 const lastSent = (history: readonly RunRecord[]): RunRecord | undefined => history.find((r) => r.tookMs !== undefined)
@@ -48,6 +54,10 @@ function valueOf(name: VarName, c: VarContext): string {
       if (!r) return ''
       const sent = new Date(r.at - (r.tookMs ?? 0))
       return `${day(sent)} ${hm(sent)}`
+    }
+    case 'last_status': {
+      const r = lastTold(c.history)
+      return (r && told[r.status]) ?? ''
     }
     case 'last_result':
       return lastTold(c.history)?.summary ?? ''

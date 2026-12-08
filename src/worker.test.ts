@@ -1039,6 +1039,60 @@ test('inbox — a file dropped in the folder is a schedule at the next check, on
   })
 })
 
+test('inbox — a one-off goes into the open conversation once, as a sent record, however long its file stays', async () => {
+  const calls = fakeCli()
+  const files = fakeInbox({})
+  const h = host()
+  await checked(h, async (worker, nextCheck) => {
+    files['ping.json'] = { id: 'orca-bot:ping-1', source: 'Orca bot', once: true, prompt: 'The deploy finished — check the smoke tests.', target: dropped.target }
+    await nextCheck()
+    const [s] = schedulesOf(h)
+    assert.deepEqual(
+      [s.id, s.once, s.cron, s.name, s.clearFirst, s.report, s.source, s.nextRunAt],
+      [inboxId('orca-bot:ping-1'), true, '', 'The deploy finished — check the smoke t…', false, false, { id: 'orca-bot:ping-1', by: 'Orca bot' }, null]
+    )
+    assert.deepEqual(s.terminal, terminal)
+    // Nobody is looking at the terminal: it waits out a schedule's full minute of stillness, not the five
+    // seconds of a press — here the terminal last printed ten minutes ago, so it goes out with this check.
+    assert.deepEqual(sentText(calls), ['The deploy finished — check the smoke tests.'], 'no result line asked, no /clear')
+    assert.ok(s.sentAt !== null && s.pendingSince === null)
+    assert.deepEqual(
+      (h.callsOf('notifications.show') as { body: string }[]).map((n) => n.body),
+      ['Orca bot queued a prompt to send once: The deploy finished — check the smoke t…']
+    )
+    await nextCheck()
+    files['ping.json'] = { ...(files['ping.json'] as object), prompt: 'Written again' }
+    await nextCheck()
+    assert.deepEqual(sentText(calls).length, 1, 'the file stays, and changes — nothing is sent a second time')
+    assert.equal(schedulesOf(h).length, 1)
+    assert.equal(h.callsOf('notifications.show').length, 1)
+    assert.deepEqual(worker.refusals, [])
+  })
+})
+
+test('inbox — one-offs make room like the ones sent from the form: the newest records stay', async () => {
+  fakeCli()
+  const done = Array.from({ length: main.ONCE_KEEP + 1 }, (_, i): Schedule => ({
+    ...blankSchedule(`o${i}`),
+    name: `o${i}`,
+    terminal,
+    cron: '',
+    once: true,
+    lastStatus: 'done',
+    history: [{ at: Date.now() - (i + 1) * 60_000, status: 'done' }]
+  }))
+  const files = fakeInbox({})
+  const h = host({ schedules: done })
+  await checked(h, async (_worker, nextCheck) => {
+    files['ping.json'] = { id: 'ping', once: true, prompt: 'One more', target: dropped.target }
+    await nextCheck()
+    const ids = schedulesOf(h).map((s) => s.id)
+    assert.equal(ids.length, main.ONCE_KEEP + 1, 'the newest records and the one on its way')
+    assert.ok(ids.includes(inboxId('ping')))
+    assert.ok(!ids.includes(`o${main.ONCE_KEEP}`), 'the oldest record went')
+  })
+})
+
 test('inbox — with no terminal to match, the schedule waits for a person to pick one, and takes the terminal when it opens', async () => {
   const noClaude: CliResult = { ok: true, result: { terminals: [{ handle: 'h2', title: 'Review', agentIdentity: 'codex', worktreeId: 'w1', tabId: 't2', leafId: 'l2', lastOutputAt: old, writable: true }] } }
   // The worker keeps the runner it started with, so the list changes behind the same one.

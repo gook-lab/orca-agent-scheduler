@@ -2,9 +2,12 @@
 // JSON file into the inbox folder (~/.orca-agent-scheduler/inbox); the worker reads the folder at every
 // check and keeps one schedule per item id. The folder is only read — the writer owns its files, and the
 // last item applied per id is remembered in the plugin's storage instead (README "Inbox").
+// An item marked `once` is not a schedule but one prompt: it goes out when its terminal is next idle, and
+// the same memory is what keeps a file that stays in the folder from being sent a second time.
 import { type LiveTerminal, type Schedule, type TerminalRef, blankSchedule, blankTerminal, nextAfter, sameTerminal, waitMinutesOf } from './engine'
 import { parseCron } from './cron'
 import { agentKind } from './screen'
+import { firstLine } from './text'
 
 /** Where the prompt should go: a workspace and an agent, since the writer has no terminal to point at. */
 export type Target = {
@@ -23,9 +26,12 @@ export type Item = {
   /** Who wrote it, as the panel shows it ('' = not said). */
   source: string
   name: string
+  /** '' on a one-off. */
   cron: string
   prompt: string
   target: Target
+  /** One prompt, sent when the terminal is next idle — no times (Schedule.once). */
+  once: boolean
   /** Start a new conversation (Schedule.clearFirst). */
   newConversation: boolean
   /** Ask for a one-line result (Schedule.report). */
@@ -63,6 +69,8 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 const record = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
 const trimSlash = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, '') : path)
 const lastPart = (path: string): string => path.split('/').filter(Boolean).pop() ?? path
+/** A one-off still to go out — not yet sent, so the writer may still correct it. */
+const waiting = (s: Schedule): boolean => s.once && s.pendingSince !== null && s.sentAt === null
 /** The folder in a worktree id as the CLI gives it (`<repo>::<folder>`); '' for any other id. */
 const folderIn = (id: string): string => (id.includes('::') ? trimSlash(id.slice(id.indexOf('::') + 2)) : '')
 /** The terminal is in that workspace — by id for a folder workspace, by folder for a worktree. */
@@ -76,12 +84,14 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
   const v = record(value)
   const id = text(v?.id).trim()
   if (!v || !id || id.length > ID_MAX) return 'id'
-  const name = text(v.name).trim()
-  if (!name) return 'name'
-  const cron = text(v.cron).trim()
-  if (!parseCron(cron)) return 'cron'
-  if (nextAfter(cron, now) === null) return 'never'
+  const once = v.once === true
   const prompt = text(v.prompt)
+  // A one-off may go unnamed, as Send once in the panel: the first line of its prompt names it.
+  const name = text(v.name).trim() || (once ? firstLine(prompt) : '')
+  if (!name) return once ? 'prompt' : 'name'
+  const cron = once ? '' : text(v.cron).trim()
+  if (!once && !parseCron(cron)) return 'cron'
+  if (!once && nextAfter(cron, now) === null) return 'never'
   if (!prompt.trim()) return 'prompt'
   const t = record(v.target)
   const workspace = trimSlash(text(t?.workspace).trim())
@@ -98,10 +108,14 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
     cron,
     prompt,
     target: { workspace, agent, title: text(t?.title).trim() },
-    newConversation: v.newConversation === true,
-    // On unless the file says no — as a new schedule in the form.
-    askResult: v.askResult !== false,
-    enabled: v.enabled !== false,
+    once,
+    // A one-off carries on the conversation in that terminal, as Send once does — a file cannot make it
+    // erase one — and has no switch: it goes out, or its writer marks it deleted.
+    newConversation: !once && v.newConversation === true,
+    // On unless the file says no — as a new schedule in the form; a one-off asks only when the file says
+    // so, as Send once.
+    askResult: once ? v.askResult === true : v.askResult !== false,
+    enabled: once || v.enabled !== false,
     maxWaitMinutes
   }
 }
@@ -190,6 +204,8 @@ export type SyncResult = { list: Schedule[]; seen: Seen; added: Schedule[]; log:
  *   was keeps the person's edit.
  * - `deleted` removes the schedule.
  * - A schedule still without a terminal takes the one its target names once exactly one is open.
+ * - A one-off (`once`) is queued when its id is new, and that id is then spent: while it still waits the
+ *   writer's next write corrects it, after that a changed file does nothing — it is never sent twice.
  *
  * `places` is asked for only when a target has to be matched.
  */
@@ -218,6 +234,47 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
     const before = prev && 'item' in prev ? prev.item : null
     if (before && same(before, item)) continue
     const s = out.find((x) => x.source?.id === item.id)
+    if (item.once || s?.once) {
+      if (!s && !before?.once) {
+        const fresh: Schedule = {
+          ...blankSchedule(inboxId(item.id)),
+          name: item.name,
+          terminal: terminalFor(item.target, await places()),
+          cron: '',
+          prompt: item.prompt,
+          report: item.askResult,
+          ...(item.maxWaitMinutes !== null ? { maxWaitMin: item.maxWaitMinutes } : {}),
+          once: true,
+          // Due from the moment it is read: it goes out once the terminal is idle, or is given up like any
+          // run that waited too long.
+          pendingSince: now,
+          source: { id: item.id, by: item.source }
+        }
+        out = [...out, fresh]
+        added.push(fresh)
+        log.push(`${fresh.name}: one-off from ${from(fresh)} (${e.file})${unbound(fresh.terminal) ? ' — no terminal yet' : ` → ${fresh.terminal.title}`}`)
+      } else if (s && item.once && waiting(s)) {
+        // Nobody edits a one-off in the panel, so the file's word is taken whole.
+        s.name = item.name
+        s.prompt = item.prompt
+        s.report = item.askResult
+        if (item.maxWaitMinutes === null) delete s.maxWaitMin
+        else s.maxWaitMin = item.maxWaitMinutes
+        if (!before || !same(before.target, item.target)) {
+          const ref = terminalFor(item.target, await places())
+          if (!sameTerminal(ref, s.terminal)) s.terminal = ref
+        }
+        s.source = { id: item.id, by: item.source }
+        log.push(`${s.name}: one-off updated by ${from(s)} (${e.file})`)
+      } else {
+        // Sent, on its way, or cancelled here — or the id belongs to a schedule. Remembered all the same,
+        // so this is said once and not at every check.
+        const why = s && s.once !== item.once ? `its id is taken by a ${s.once ? 'one-off' : 'schedule'}` : 'a one-off is sent once per id'
+        log.push(`${s?.name ?? item.name}: ${e.file} changed, nothing done — ${why}`)
+      }
+      next[item.id] = { item }
+      continue
+    }
     if (!s) {
       const fresh: Schedule = {
         ...blankSchedule(inboxId(item.id)),
@@ -272,7 +329,8 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
 
   for (const s of out) {
     const last = s.source ? next[s.source.id] : undefined
-    if (!last || !('item' in last) || !unbound(s.terminal)) continue
+    // A one-off that has ended is a record of what happened; only one still to go out looks for a terminal.
+    if (!last || !('item' in last) || !unbound(s.terminal) || (s.once && !waiting(s))) continue
     const ref = terminalFor(last.item.target, await places())
     if (unbound(ref)) continue
     s.terminal = ref

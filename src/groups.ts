@@ -38,7 +38,7 @@ export function filterGroup(g: Group, q: string): Group | null {
   if (matches(q, terminalTexts(g.ref))) return g
   // Who wrote it into the inbox counts as well — "bot" finds what the bot added.
   const recurring = g.recurring.filter((s) => matches(q, [s.name, s.source?.by ?? '']))
-  const once = g.once.filter((s) => matches(q, [s.name]))
+  const once = g.once.filter((s) => matches(q, [s.name, s.source?.by ?? '']))
   return recurring.length + once.length > 0 ? { ...g, recurring, once } : null
 }
 

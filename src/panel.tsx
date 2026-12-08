@@ -981,6 +981,12 @@ function SentList({ list }: { list: Schedule[] }) {
                   {soft(noteText(l, note))}
                 </Text>
               ) : null}
+              {/* A prompt a bot queued is told from one typed here, as on a schedule's card. */}
+              {s.source ? (
+                <Text size="xs" muted>
+                  {soft(u.inbox.from(s.source.by))}
+                </Text>
+              ) : null}
             </Stack>
           )
         })}
@@ -1621,7 +1627,8 @@ function Inbox() {
   const w = words(read(lang)).ui.inbox
   const data = read(inboxStatus)
   if (!data) return null
-  const count = read(schedules).filter((s) => s.source).length
+  // Schedules, as the line says — a one-off that came through the folder is a sent record.
+  const count = read(schedules).filter((s) => s.source && !s.once).length
   return (
     <Stack gap="xs">
       <Separator />

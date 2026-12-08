@@ -34,7 +34,7 @@ import { importedId, itemsFrom, scheduleFrom } from './orcacron'
 import { type ImportList, type InboxStatus, LANG_KEY, type RunnerStatus, type ScheduleDraft, type TerminalOption } from './protocol'
 import { isWebLink } from './report'
 import { agentKind } from './screen'
-import { messageOf } from './text'
+import { firstLine, messageOf } from './text'
 import { clock } from './timespec'
 
 export const KEY = 'schedules'
@@ -339,11 +339,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       },
       now
     )
-    list = r.list
+    // A one-off from the folder is a sent record like one from the form, and the oldest make room the same way.
+    list = r.added.some((s) => s.once) ? pruneOnce(r.list) : r.list
     seen = r.seen
     for (const l of r.log) orca.log(l)
     for (const s of r.added) {
-      void orca.host.call('notifications.show', { title: TITLE, body: words(lang).ui.inbox.added(s.source?.by ?? '', s.name) }).catch(() => undefined)
+      const w = words(lang).ui.inbox
+      void orca.host.call('notifications.show', { title: TITLE, body: (s.once ? w.queued : w.added)(s.source?.by ?? '', s.name) }).catch(() => undefined)
     }
     return places ? { terminals: (places as Places).terminals } : null
   }
@@ -685,12 +687,6 @@ export function deactivate(): void {
   timer = undefined
   if (soon) clearTimeout(soon)
   soon = undefined
-}
-
-/** The first line of a prompt, short enough for a name. */
-function firstLine(prompt: string): string {
-  const line = prompt.trim().split('\n')[0].trim()
-  return line.length > 40 ? `${line.slice(0, 39)}…` : line
 }
 
 /** Keep the newest ONCE_KEEP finished one-off sends; waiting and running ones always stay. */

@@ -52,7 +52,9 @@ export type NoteCode =
   | 'precheckNo'
   | 'precheckFailed'
 
-export type Note = { code: NoteCode; reason?: NoteCode; detail?: string }
+/** `minutes` is on a waitedOut note only: the wait limit the run used up. A record from before the limit was
+ *  kept has none — it waited the fixed 60. */
+export type Note = { code: NoteCode; reason?: NoteCode; detail?: string; minutes?: number }
 
 const en = {
   status: {
@@ -95,6 +97,8 @@ const en = {
   } as Record<NoteCode, string>,
   took: (span: string) => `took ${span}`,
   late: (span: string) => `sent ${span} late`,
+  /** In minutes, the unit the limit is set in. */
+  waited: (m: number) => `Waited ${m} min`,
   minutes: (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`),
   seconds: (s: number) => `${s} s`,
   awaitingAnswer: 'Waiting for an answer — check the terminal',
@@ -108,7 +112,7 @@ const en = {
     emptyDescription: 'Press + on a terminal in the Terminals tab to start.',
     openTerminals: 'Open Terminals',
     footer:
-      'Checks every 30 seconds while Orca is running. A prompt goes out only when the terminal has been quiet for a minute with an empty input box; after 60 minutes of waiting the run is skipped. A run that fell due while the computer slept or Orca was closed still goes out once, marked late. Times are this computer\'s local time.',
+      'Checks every 30 seconds while Orca is running. A prompt goes out only when the terminal has been quiet for a minute with an empty input box; after 60 minutes of waiting — or as long as the schedule sets — the run is skipped. A run that fell due while the computer slept or Orca was closed still goes out once, marked late. Times are this computer\'s local time.',
     language: 'Language',
     name: 'Name',
     namePlaceholder: 'Morning report',
@@ -256,6 +260,7 @@ const en = {
         prompt: 'no "prompt"',
         workspace: 'no "target.workspace"',
         agent: '"target.agent" is not claude, codex or gemini',
+        maxWait: '"maxWaitMinutes" is not a whole number from 5 to 720',
         duplicate: 'its "id" is already in another file'
       } as Record<ProblemCode, string>,
       added: (by: string, name: string) => `${by || 'Inbox'} added a schedule: ${name}`
@@ -312,6 +317,7 @@ const en = {
     noDays: 'Pick at least one day',
     noDates: 'Pick at least one date on the calendar',
     every: 'The interval is 1–720 minutes',
+    maxWait: 'The wait limit is 5–720 minutes',
     range: 'End is before start — split a range past midnight into two schedules',
     cron: 'Invalid cron (min hour day month weekday)',
     never: 'This never runs again — check the time',
@@ -379,6 +385,7 @@ const ko: Words = {
   },
   took: (span) => `걸린 시간 ${span}`,
   late: (span) => `${span} 늦게 보냄`,
+  waited: (m) => `${m}분 기다림`,
   minutes: (m) => (m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간 ${m % 60}분`),
   seconds: (s) => `${s}초`,
   awaitingAnswer: '질문·확인을 기다리며 멈춤 — 그 터미널을 확인해 주세요',
@@ -391,7 +398,7 @@ const ko: Words = {
     emptyDescription: '「터미널」 탭에서 터미널 줄의 + 를 눌러 시작하세요.',
     openTerminals: '터미널 보기',
     footer:
-      'Orca 가 켜져 있는 동안 30초마다 확인합니다. 터미널 화면이 1분 동안 조용하고 입력 칸이 비었을 때만 보내고, 60분을 기다려도 안 되면 그 회차는 건너뜁니다. 컴퓨터가 자거나 Orca 가 꺼져 있어 놓친 회차는 다시 켜진 뒤 한 번 보내고 「늦게 보냄」으로 남깁니다. 시각은 이 컴퓨터의 현지 시각입니다.',
+      'Orca 가 켜져 있는 동안 30초마다 확인합니다. 터미널 화면이 1분 동안 조용하고 입력 칸이 비었을 때만 보내고, 60분(예약이 따로 정했으면 그만큼)을 기다려도 안 되면 그 회차는 건너뜁니다. 컴퓨터가 자거나 Orca 가 꺼져 있어 놓친 회차는 다시 켜진 뒤 한 번 보내고 「늦게 보냄」으로 남깁니다. 시각은 이 컴퓨터의 현지 시각입니다.',
     language: '언어',
     name: '이름',
     namePlaceholder: '아침 리포트 정리',
@@ -535,6 +542,7 @@ const ko: Words = {
         prompt: '"prompt" 없음',
         workspace: '"target.workspace" 없음',
         agent: '"target.agent" 가 claude · codex · gemini 가 아님',
+        maxWait: '"maxWaitMinutes" 가 5~720 사이의 정수가 아님',
         duplicate: '같은 "id" 가 다른 파일에 있음'
       },
       added: (by, name) => `예약이 추가됐습니다(${by || 'inbox'}): ${name}`
@@ -590,6 +598,7 @@ const ko: Words = {
     noDays: '요일을 하나 이상 고르세요',
     noDates: '달력에서 날을 하나 이상 고르세요',
     every: '간격은 1~720분입니다',
+    maxWait: '기다리는 한도는 5~720분입니다',
     range: '끝이 시작보다 빠릅니다 — 자정을 넘는 구간은 예약 두 개로 나눠 주세요',
     cron: 'cron 식이 틀렸습니다(분 시 일 월 요일)',
     never: '앞으로 돌지 않습니다 — 시각을 확인해 주세요',
@@ -623,7 +632,7 @@ export const statusText = (lang: Lang, status: Status): string => all[lang].stat
 /** One line for a wait, stop or end reason. */
 export function noteText(lang: Lang, note: Note): string {
   const w = all[lang]
-  const base = w.note[note.code] ?? note.code
+  const base = note.code === 'waitedOut' ? w.waited(note.minutes ?? 60) : (w.note[note.code] ?? note.code)
   if (note.reason) {
     return lang === 'ko' ? `${base} · ${w.note[note.reason]}` : `${base}: ${w.note[note.reason].toLowerCase()}`
   }

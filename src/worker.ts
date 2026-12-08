@@ -25,7 +25,8 @@ import {
   type Schedule,
   type StatusEvent,
   type TerminalRef,
-  tick
+  tick,
+  waitMinutesOf
 } from './engine'
 import { type Entry, entriesFrom, type Places, type Seen, seenFrom, sync } from './inbox'
 import { type Lang, langOf, lateText, type Note, noteText, type Status, statuses, statusText, words } from './i18n'
@@ -88,6 +89,12 @@ function terminalFrom(value: unknown): TerminalRef {
   return terminal
 }
 
+/** A stored wait limit — one outside waitMinutes is dropped, and the usual limit applies. */
+function waitFrom(value: unknown): Pick<Schedule, 'maxWaitMin'> {
+  const minutes = waitMinutesOf(value)
+  return minutes === null ? {} : { maxWaitMin: minutes }
+}
+
 /** Where a schedule from the inbox came from; nothing for one made in the panel. */
 function sourceFrom(value: unknown): Pick<Schedule, 'source'> {
   const from = (typeof value === 'object' && value !== null ? value : {}) as Record<string, unknown>
@@ -115,6 +122,7 @@ export function normalize(value: unknown): Schedule[] {
         report: v.report === true,
         once: v.once === true,
         precheck: text(v.precheck),
+        ...waitFrom(v.maxWaitMin),
         nextRunAt: time(v.nextRunAt),
         pendingSince: time(v.pendingSince),
         waitNote: isNote(v.waitNote) ? v.waitNote : null,
@@ -512,6 +520,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       const cron = text(draft.cron).trim()
       const nextRunAt = nextAfter(cron, Date.now())
       if (nextRunAt === null) throw invalid(e.never)
+      // Left out is the usual limit, as a field the form leaves out is its default.
+      const maxWaitMin = draft.maxWaitMin === undefined || draft.maxWaitMin === null ? null : waitMinutesOf(draft.maxWaitMin)
+      if (maxWaitMin === null && draft.maxWaitMin !== undefined && draft.maxWaitMin !== null) throw invalid(e.maxWait)
       const old = draft.id ? list.find((s) => s.id === draft.id) : undefined
       const moved = old !== undefined && !sameTerminal(old.terminal, terminal)
       // Its end is read off the terminal it was sent to — moved now, the run would be closed by whatever
@@ -530,6 +541,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         report: draft.report === true,
         precheck: text(draft.precheck).trim()
       }
+      if (maxWaitMin === null) delete s.maxWaitMin
+      else s.maxWaitMin = maxWaitMin
       // A /clear typed into the old terminal says nothing about the new one.
       if (moved) s.clearedFor = null
       s.nextRunAt = s.enabled ? nextRunAt : null

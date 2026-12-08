@@ -31,6 +31,8 @@ export type Draft = {
   prompt: string
   /** Shell command run before sending; '' = none. */
   precheck: string
+  /** Minutes a due run waits for the terminal (Schedule.maxWaitMin); '' = the usual 60. */
+  maxWait: string
 }
 
 export const emptyDraft = (): Draft => ({
@@ -50,7 +52,8 @@ export const emptyDraft = (): Draft => ({
   to: '18:00',
   cron: '0 9 * * 1-5',
   prompt: '',
-  precheck: ''
+  precheck: '',
+  maxWait: ''
 })
 
 export const weekdaysOf: Record<'everyDay' | 'weekdays' | 'weekends', number[]> = {
@@ -124,5 +127,6 @@ export const draftOf = (s: Schedule): Draft => ({
   clearFirst: s.clearFirst,
   report: s.report,
   prompt: s.prompt,
-  precheck: s.precheck
+  precheck: s.precheck,
+  maxWait: s.maxWaitMin !== undefined ? String(s.maxWaitMin) : ''
 })

@@ -353,7 +353,9 @@ async function save(): Promise<void> {
       enabled: old?.enabled ?? true,
       clearFirst: d.clearFirst,
       report: d.report,
-      ...(d.once ? {} : { precheck: d.precheck })
+      ...(d.once ? {} : { precheck: d.precheck }),
+      // Kept through Edit and Duplicate; the worker says so when it is not a limit it takes.
+      ...(d.once || !d.maxWait.trim() ? {} : { maxWaitMin: Number(d.maxWait) })
     })
     closeForm()
     showSaved(saved)

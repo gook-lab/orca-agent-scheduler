@@ -2,7 +2,7 @@
 // JSON file into the inbox folder (~/.orca-agent-scheduler/inbox); the worker reads the folder at every
 // check and keeps one schedule per item id. The folder is only read — the writer owns its files, and the
 // last item applied per id is remembered in the plugin's storage instead (README "Inbox").
-import { type LiveTerminal, type Schedule, type TerminalRef, blankSchedule, blankTerminal, nextAfter, sameTerminal } from './engine'
+import { type LiveTerminal, type Schedule, type TerminalRef, blankSchedule, blankTerminal, nextAfter, sameTerminal, waitMinutesOf } from './engine'
 import { parseCron } from './cron'
 import { agentKind } from './screen'
 
@@ -31,10 +31,12 @@ export type Item = {
   /** Ask for a one-line result (Schedule.report). */
   askResult: boolean
   enabled: boolean
+  /** How long a due run waits for the terminal, in minutes (Schedule.maxWaitMin); null = the usual 60. */
+  maxWaitMinutes: number | null
 }
 
 /** Why a file was passed by — worded by src/i18n.ts for the log and Settings. */
-export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'duplicate'
+export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'maxWait' | 'duplicate'
 
 export type Entry = { file: string } & ({ item: Item } | { remove: string } | { problem: ProblemCode })
 
@@ -86,6 +88,9 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
   if (!workspace) return 'workspace'
   const agent = agentKind(text(t?.agent).trim())
   if (!agent) return 'agent'
+  // Left out or null is the usual limit; anything else must be one the panel could save.
+  const maxWaitMinutes = v.maxWaitMinutes === undefined || v.maxWaitMinutes === null ? null : waitMinutesOf(v.maxWaitMinutes)
+  if (maxWaitMinutes === null && v.maxWaitMinutes !== undefined && v.maxWaitMinutes !== null) return 'maxWait'
   return {
     id,
     source: text(v.source).trim().slice(0, 60),
@@ -96,7 +101,8 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
     newConversation: v.newConversation === true,
     // On unless the file says no — as a new schedule in the form.
     askResult: v.askResult !== false,
-    enabled: v.enabled !== false
+    enabled: v.enabled !== false,
+    maxWaitMinutes
   }
 }
 
@@ -222,6 +228,7 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
         enabled: item.enabled,
         clearFirst: item.newConversation,
         report: item.askResult,
+        ...(item.maxWaitMinutes !== null ? { maxWaitMin: item.maxWaitMinutes } : {}),
         nextRunAt: item.enabled ? nextAfter(item.cron, now) : null,
         source: { id: item.id, by: item.source }
       }
@@ -236,6 +243,10 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
       if (changed('prompt')) s.prompt = item.prompt
       if (changed('newConversation')) s.clearFirst = item.newConversation
       if (changed('askResult')) s.report = item.askResult
+      if (changed('maxWaitMinutes')) {
+        if (item.maxWaitMinutes === null) delete s.maxWaitMin
+        else s.maxWaitMin = item.maxWaitMinutes
+      }
       if (changed('cron')) s.cron = item.cron
       if (changed('enabled')) {
         s.enabled = item.enabled

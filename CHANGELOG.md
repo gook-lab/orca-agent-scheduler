@@ -2,6 +2,11 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **A schedule can wait longer, or less, than an hour.** A due run that could not go out for 60 minutes was skipped, whatever the schedule: a morning report into a terminal whose agent worked through the night was given up while the agent was still busy, and a schedule every 30 minutes held its waiting run past the next two, which then ended as one skip. A schedule now has its own limit, a whole number of minutes from 5 to 720 — for now written by an inbox file as `maxWaitMinutes` (left out or `null` = 60; anything else is passed by and named in Settings). The record says the limit it used up — `Waited 180 min: agent is working`; older records still read 60 — and a run sent after a check that did not happen is marked late only past it. Edit and Duplicate keep the limit; the form does not show it yet.
+- `orca plugin test` (259 tests) and `orca plugin check`.
+
 ## 0.14.1 — 2026-12-02
 
 A prompt can say how the last run ended, and terminals in the list stand apart.

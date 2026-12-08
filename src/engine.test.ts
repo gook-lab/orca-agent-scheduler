@@ -116,6 +116,40 @@ test('a run that only waited its turn, under the 60-minute limit, is not marked 
   assert.equal('lateMs' in s.history[0], false)
 })
 
+test('a schedule with its own wait limit waits that long — longer than 60 minutes, or shorter', async () => {
+  for (const minutes of [180, 10]) {
+    const s = sched({ nextRunAt: nine, maxWaitMin: minutes })
+    const f = fakeIo({ screens: { h1: [...typing] } })
+    await tick([s], f.io, newMemory(), nine + 10_000)
+    await tick([s], f.io, newMemory(), nine + minutes * min - 10_000)
+    assert.deepEqual([s.pendingSince, s.waitNote, s.history], [nine, { code: 'typing' }, []], `still waiting just before ${minutes} min`)
+    const r = await tick([s], f.io, newMemory(), nine + minutes * min)
+    assert.equal(s.pendingSince, null)
+    assert.deepEqual(s.history[0], { at: nine + minutes * min, status: 'skipped', note: { code: 'waitedOut', reason: 'typing', minutes } })
+    assert.equal(r.notices.length, 1)
+    assert.deepEqual(f.sent, [])
+  }
+})
+
+test('a run under its own longer limit is not late — past it, after a missed check, it is', async () => {
+  const s = sched({ nextRunAt: nine, maxWaitMin: 180 })
+  const f = fakeIo()
+  const r = await tick([s], f.io, newMemory(), nine + 90 * min)
+  assert.equal(f.sent.length, 1, 'went out after 90 minutes of waiting')
+  assert.equal(s.lateMs, null)
+  assert.deepEqual(r.notices, [])
+  const asleep = sched({ nextRunAt: nine, maxWaitMin: 180 })
+  const caught = await tick([asleep], fakeIo().io, newMemory(), nine + 200 * min)
+  assert.equal(asleep.lateMs, 200 * min)
+  assert.deepEqual(caught.notices, [{ name: 'Morning', lateMs: 200 * min }])
+})
+
+test('a waited-out record says how long it waited; one from before the limit was kept says 60', () => {
+  assert.equal(noteText('en', { code: 'waitedOut', reason: 'busy', minutes: 180 }), 'Waited 180 min: agent is working')
+  assert.equal(noteText('ko', { code: 'waitedOut', reason: 'busy', minutes: 15 }), '15분 기다림 · 에이전트가 작업 중')
+  assert.equal(noteText('en', { code: 'waitedOut', reason: 'busy' }), 'Waited 60 min: agent is working')
+})
+
 test('turn start not seen — sent, and the working event decides', async () => {
   const s = sched({ nextRunAt: nine })
   const f = fakeIo({ send: { started: false } })
@@ -258,7 +292,7 @@ test('waits for text left in the input box, a dialog, or a missing input box —
     const r = await tick([s], f.io, newMemory(), nine + limits.maxWaitMs)
     assert.equal(s.pendingSince, null)
     assert.equal(s.history[0].status, 'skipped')
-    assert.deepEqual(s.history[0].note, { code: 'waitedOut', reason: code })
+    assert.deepEqual(s.history[0].note, { code: 'waitedOut', reason: code, minutes: 60 })
     assert.equal(r.notices.length, 1)
     assert.deepEqual(f.sent, [], `never sent (${code})`)
   }
@@ -389,7 +423,7 @@ test('a run due while the previous one still runs waits for it, and gives up aft
   f.state.live = [term({ lastOutputAt: nine + limits.maxWaitMs })]
   await tick([s], f.io, newMemory(), nine + limits.maxWaitMs)
   assert.equal(s.history[0].status, 'skipped')
-  assert.deepEqual(s.history[0].note, { code: 'waitedOut', reason: 'previous' })
+  assert.deepEqual(s.history[0].note, { code: 'waitedOut', reason: 'previous', minutes: 60 })
 })
 
 test('agent status — working then done ends the run', () => {

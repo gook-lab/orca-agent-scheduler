@@ -2,11 +2,13 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
-## Unreleased
+## 0.15.0 — 2026-12-09
+
+A schedule can wait longer, or less, than an hour, and a folded terminal stays folded.
 
 - **A schedule can wait longer, or less, than an hour.** A due run that could not go out for 60 minutes was skipped, whatever the schedule: a morning report into a terminal whose agent worked through the night was given up while the agent was still busy, and a schedule every 30 minutes held its waiting run past the next two, which then ended as one skip. A schedule now has its own limit, a whole number of minutes from 5 to 720 — for now written by an inbox file as `maxWaitMinutes` (left out or `null` = 60; anything else is passed by and named in Settings). The record says the limit it used up — `Waited 180 min: agent is working`; older records still read 60 — and a run sent after a check that did not happen is marked late only past it. Edit and Duplicate keep the limit; the form does not show it yet.
 - **A folded terminal stays folded.** The chevron on a terminal line folded its block for as long as the panel was open; closing the panel or restarting Orca opened every block again, so a list kept short by hand came back long. Which blocks are folded is now kept in the plugin's storage, by the terminal's pane, which Orca keeps across a restart. A terminal whose schedules are all gone is dropped from what is kept the next time a block is folded or opened. Saving a schedule or a one-off send still opens the block it went to, and that block stays open next time too.
-- `orca plugin test` (259 tests) and `orca plugin check`.
+- `orca plugin test` (262 tests) and `orca plugin check`. Neither change was tried in a running Orca before this version.
 
 ## 0.14.1 — 2026-12-02
 

@@ -1,5 +1,5 @@
 import { assert, test } from 'orca/testing'
-import { cronOfDraft, type Draft, draftOfCron, emptyDraft } from './draft'
+import { cronOfDraft, type Draft, draftOfCron, emptyDraft, waitOfDraft } from './draft'
 
 const drafts: [string, Partial<Draft>][] = [
   ['default weekdays at 09:00', {}],
@@ -18,4 +18,15 @@ test('초안 → cron → 초안 → cron 은 같은 식을 낸다', () => {
     const again = cronOfDraft({ ...emptyDraft(), ...draftOfCron(first.cron) }, 'en')
     assert.deepEqual(again, first, name)
   }
+})
+
+test('기다리는 한도 칸: 비면 보내지 않고, 5~720 의 정수만 받는다', () => {
+  const of = (maxWait: string) => waitOfDraft({ ...emptyDraft(), maxWait }, 'en')
+  assert.deepEqual(of(''), {})
+  assert.deepEqual(of('  '), {})
+  assert.deepEqual(of(' 180 '), { maxWaitMin: 180 })
+  assert.deepEqual(of('5'), { maxWaitMin: 5 })
+  assert.deepEqual(of('720'), { maxWaitMin: 720 })
+  for (const wrong of ['4', '721', '90.5', '1e2', '0x10', '-30', 'two hours']) assert.deepEqual(of(wrong), { error: 'The wait limit is 5–720 minutes' }, wrong)
+  assert.deepEqual(waitOfDraft({ ...emptyDraft(), maxWait: '4' }, 'ko'), { error: '기다리는 한도는 5~720분입니다' })
 })

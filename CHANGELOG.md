@@ -2,6 +2,11 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **The form sets the wait limit.** Under **Wait limit**, how many minutes a due run waits for its terminal before it is skipped — 5 to 720, empty for the usual 60. Until now only an inbox file could set it (0.15.0). A number out of range, or `90.5`, keeps Create off and says why, as a missing time does. Editing a schedule that has a limit opens the field with it, and emptying it brings back 60. An opened card names a limit other than 60 in its rule line — `Weekdays 09:00 · waits up to 180 min`. Send once has no such field.
+- `orca plugin test` (275 tests), `orca plugin check` and `tsc`. Not tried in a running Orca.
+
 ## 0.16.0 — 2026-12-09
 
 A bot can leave one prompt for the conversation already open, sent once.

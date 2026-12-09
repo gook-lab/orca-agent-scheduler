@@ -646,6 +646,55 @@ test('a wait limit set from the inbox stays through Edit and Duplicate; a schedu
   await view.unmount()
 })
 
+test('a wait limit is typed under its own fold: empty is the usual 60 and sends none, a wrong one keeps Create off', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }) })
+  const create = () => view.find({ text: 'Create schedule' })?.props.disabled
+  const said = (text: string) => view.findAll({ type: 'Text' }).some((e) => plain(e.text) === text)
+  await fillBasics(view)
+  assert.equal(view.find({ label: 'Minutes to wait for the terminal' }), null, 'folded while empty')
+  await view.toggle(titled(view, 'Collapsible', 'Wait limit')!)
+  assert.equal(view.find({ label: 'Minutes to wait for the terminal' })?.props.placeholder, '60')
+  for (const wrong of ['4', '721', '90.5', '1e2', 'two hours']) {
+    await view.type({ label: 'Minutes to wait for the terminal' }, wrong, { replace: true })
+    assert.equal(create(), true, wrong)
+    assert.equal(said('The wait limit is 5–720 minutes'), true, `${wrong}: says why`)
+    assert.equal(view.find({ label: 'Minutes to wait for the terminal' })?.props.invalid, true, wrong)
+  }
+  await view.type({ label: 'Minutes to wait for the terminal' }, ' 180 ', { replace: true })
+  assert.equal(create(), false)
+  await view.press({ text: 'Create schedule' })
+  assert.equal(saved[0].maxWaitMin, 180)
+
+  await fillBasics(view)
+  await view.press({ text: 'Create schedule' })
+  assert.equal('maxWaitMin' in saved[1], false, 'none unless typed')
+
+  await view.press({ type: 'IconButton', label: 'Send once' })
+  assert.equal(titled(view, 'Collapsible', 'Wait limit'), null, 'Send once keeps the usual 60')
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('an opened card names a wait limit of its own, and Edit opens the form with it', async () => {
+  const saved: ScheduleDraft[] = []
+  const view = await mount(panel, { host: host({ saved }) })
+  const base: Schedule = { ...blankSchedule('s1'), name: 'Night check', terminal: { ...open[0] }, cron: '0 9 * * 1-5', prompt: 'Check' }
+  await view.post('schedules.changed', { schedules: [{ ...base, maxWaitMin: 180 }, { ...base, id: 's2', name: 'Hourly', maxWaitMin: 60 }, { ...base, id: 's3', name: 'Plain' }] })
+  await unfold(view)
+  const rules = view
+    .findAll({ type: 'Text' })
+    .map((e) => plain(e.text))
+    .filter((x) => x.startsWith('Weekdays'))
+  assert.deepEqual(rules, ['Weekdays 09:00 · waits up to 180 min', 'Weekdays 09:00', 'Weekdays 09:00'], 'the usual 60 is not repeated on every card')
+  await act(view, 'Edit', 0)
+  assert.equal(view.find({ label: 'Minutes to wait for the terminal' })?.props.value, '180', 'opened, since it holds a value')
+  await view.type({ label: 'Minutes to wait for the terminal' }, '', { replace: true })
+  await view.press({ text: 'Save' })
+  assert.equal('maxWaitMin' in saved[0], false, 'emptied: back to the usual 60')
+  await view.unmount()
+})
+
 test('duplicate opens a copy; delete offers Undo', async () => {
   const saved: ScheduleDraft[] = []
   const deleted: string[] = []

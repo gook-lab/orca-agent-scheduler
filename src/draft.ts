@@ -1,6 +1,6 @@
 import { words, type Lang } from './i18n'
 import { nextRun, parseCron } from './cron'
-import type { Schedule } from './engine'
+import { type Schedule, waitMinutesOf } from './engine'
 import { clock, cronOfSpec, daysOf, type Days, lastMinute, maxEvery, maxTimes, minuteFromText, type Pattern, specOfCron } from './timespec'
 
 export type DayMode = 'everyDay' | 'weekdays' | 'weekends' | 'pick' | 'dates' | 'cron'
@@ -101,6 +101,15 @@ export function cronOfDraft(d: Draft, l: Lang): { cron: string } | { error: stri
   const cron = cronOfSpec({ days, pattern })
   if (!cron) return { error: e.times }
   return runs(cron) ? { cron } : { error: e.never }
+}
+
+/** The draft's wait limit, or why not. Empty is the usual 60 and sends none, so a schedule saved without
+ *  one keeps following the plugin's limit. Digits only: `Number` would take `1e2` and `0x10`. */
+export function waitOfDraft(d: Draft, l: Lang): { maxWaitMin?: number } | { error: string } {
+  const text = d.maxWait.trim()
+  if (!text) return {}
+  const minutes = /^\d+$/.test(text) ? waitMinutesOf(Number(text)) : null
+  return minutes === null ? { error: words(l).error.maxWait } : { maxWaitMin: minutes }
 }
 
 /** A saved cron back into the form; a cron the form did not make opens as "Cron". */

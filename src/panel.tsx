@@ -38,7 +38,7 @@ import {
   type IconName,
   type PanelContext
 } from 'orca'
-import { type Draft, dayModes, draftOf, cronOfDraft, emptyDraft, weekdaysOf } from './draft'
+import { type Draft, dayModes, draftOf, cronOfDraft, emptyDraft, waitOfDraft, weekdaysOf } from './draft'
 import { filterGroup, type Group, groupsOf, holds, keyOf, matches, terminalTexts } from './groups'
 import { needsAttention, type PrecheckOutcome, precheckOutcome, type RunRecord, sameTerminal, type Schedule, type TerminalRef } from './engine'
 import { type Lang, langNames, langOfLocale, type NoteCode, noteText, recordText, statusText, whenText, words } from './i18n'
@@ -338,6 +338,8 @@ async function save(): Promise<void> {
   const d = read(draft)
   const c = d.once ? { cron: '' } : cronOfDraft(d, l)
   if ('error' in c) return set(formError, c.error)
+  const wait: ReturnType<typeof waitOfDraft> = d.once ? {} : waitOfDraft(d, l)
+  if ('error' in wait) return set(formError, wait.error)
   const old = read(schedules).find((s) => s.id === d.id)
   const terminal = (read(terminals) ?? []).find((t) => t.handle === d.handle) ?? (old && old.terminal.handle === d.handle ? old.terminal : null)
   if (!terminal) return set(formError, words(l).error.terminal)
@@ -354,8 +356,8 @@ async function save(): Promise<void> {
       clearFirst: d.clearFirst,
       report: d.report,
       ...(d.once ? {} : { precheck: d.precheck }),
-      // Kept through Edit and Duplicate; the worker says so when it is not a limit it takes.
-      ...(d.once || !d.maxWait.trim() ? {} : { maxWaitMin: Number(d.maxWait) })
+      // Kept through Edit and Duplicate; an empty field sends none — the usual 60.
+      ...wait
     })
     closeForm()
     showSaved(saved)
@@ -883,7 +885,15 @@ function ScheduleRow({ s, live }: { s: Schedule; live: TerminalOption | null }) 
         <Stack gap="xs">
           <Separator />
           <Text size="xs" muted>
-            {[describe(s.cron, l), s.clearFirst ? '/clear' : '', s.precheck ? `${u.precheck}: ${s.precheck}` : ''].filter(Boolean).join(' · ')}
+            {[
+              describe(s.cron, l),
+              s.clearFirst ? '/clear' : '',
+              s.precheck ? `${u.precheck}: ${s.precheck}` : '',
+              // Only a limit of its own: the usual 60 is said once, in Settings → How sending works.
+              s.maxWaitMin !== undefined && s.maxWaitMin !== 60 ? u.waitsUpTo(s.maxWaitMin) : ''
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </Text>
           <Text size="xs">{soft(promptPreview(s.prompt))}</Text>
           {read(confirmDelete) === s.id ? (
@@ -1379,6 +1389,7 @@ function Form() {
   // The saved terminal stays first while it is closed, so editing does not silently move the schedule.
   const missing = old && d.handle && !(open ?? []).some((t) => t.handle === d.handle) ? old.terminal : null
   const c = d.once ? null : cronOfDraft(d, l)
+  const wait = d.once ? null : waitOfDraft(d, l)
   const patch = (p: Partial<Draft>) => update(draft, (x) => ({ ...x, ...p }))
   const changeDay = (v: string) => {
     const day = dayModes.find((m) => m === v)
@@ -1401,7 +1412,9 @@ function Form() {
           ? c.error
           : !d.prompt.trim()
             ? e.prompt
-            : null
+            : wait !== null && 'error' in wait
+              ? wait.error
+              : null
   const blocked = read(saving) || reason !== null
   const workspace = d.handle ? draftWorkspace(d) : null
   // Try it now's answer, while it is about the command in the field.
@@ -1523,6 +1536,16 @@ function Form() {
               {workspace === null ? u.tryPrecheckNoTerminal : u.tryPrecheckHint}
             </Text>
             {t && !t.running ? <TriedLine t={t} /> : null}
+          </Stack>
+        </Collapsible>
+      )}
+      {wait === null ? null : (
+        <Collapsible title={u.waitLimit} defaultOpen={!!d.maxWait.trim()}>
+          <Stack gap="xs">
+            <Input label={u.waitLimitLabel} value={d.maxWait} placeholder="60" invalid={'error' in wait} onChange={(maxWait) => patch({ maxWait })} />
+            <Text muted size="xs">
+              {soft(u.waitLimitHint)}
+            </Text>
           </Stack>
         </Collapsible>
       )}

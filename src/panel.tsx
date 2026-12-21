@@ -413,8 +413,9 @@ const statusTone = (status: Schedule['lastStatus']): 'success' | 'danger' | 'war
  *  in an agent's result line is the agent's answer — there was nothing to do — and an ordinary result. */
 const missed = (r: Pick<RunRecord, 'status' | 'note'>): boolean => r.status === 'skipped' && r.note?.code === 'waitedOut'
 
-/** A run its precheck command held back — grey like an agent's skip, but a folded card says what the command said. */
-const heldBack = (r: Pick<RunRecord, 'status' | 'note'>): boolean => r.status === 'skipped' && r.note?.code === 'precheckNo'
+/** A run held back on purpose — by its precheck command, or by the send-by time its inbox writer gave. Grey like
+ *  an agent's skip, but a folded card says why. */
+const heldBack = (r: Pick<RunRecord, 'status' | 'note'>): boolean => r.status === 'skipped' && (r.note?.code === 'precheckNo' || r.note?.code === 'expired')
 
 /** A record's colour. Orange is for a run a person may want to look at — of the skipped ones, the missed
  *  run only: two of four cards stood orange after an ordinary morning (2026-11-18). */
@@ -675,7 +676,7 @@ const wentWrong = (status: RunRecord['status']): boolean =>
   status === 'failed' || status === 'noResult' || status === 'aborted' || status === 'doneWaiting'
 
 /** What the plugin itself knows of a run that did not go well: it never went out, or its end was not seen. */
-const reasonCodes: readonly NoteCode[] = ['waitedOut', 'sendFailed', 'clearFailed', 'closed', 'timeout', 'precheckNo', 'precheckFailed']
+const reasonCodes: readonly NoteCode[] = ['waitedOut', 'expired', 'sendFailed', 'clearFailed', 'closed', 'timeout', 'precheckNo', 'precheckFailed']
 
 function RecordLine({ r, glance }: { r: RunRecord; glance?: boolean }) {
   const l = read(lang)

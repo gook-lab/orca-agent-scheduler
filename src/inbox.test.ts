@@ -14,10 +14,10 @@ const written = {
   target: { workspace: '/Users/me/code/app', agent: 'claude' }
 }
 /** The same, as it is read. */
-const item: Item = { ...written, target: { ...written.target, title: '' }, once: false, newConversation: false, askResult: true, enabled: true, maxWaitMinutes: null }
+const item: Item = { ...written, target: { ...written.target, title: '' }, once: false, newConversation: false, askResult: true, enabled: true, maxWaitMinutes: null, notAfter: null }
 /** One prompt for the open conversation — no times, and the name may be left out. */
 const ping = { id: 'orca-bot:ping-1', source: 'Orca bot', once: true, prompt: 'The deploy finished — check the smoke tests.\nThen stop.', target: written.target }
-const pingItem: Item = { ...ping, name: 'The deploy finished — check the smoke t…', cron: '', target: item.target, newConversation: false, askResult: false, enabled: true, maxWaitMinutes: null }
+const pingItem: Item = { ...ping, name: 'The deploy finished — check the smoke t…', cron: '', target: item.target, newConversation: false, askResult: false, enabled: true, maxWaitMinutes: null, notAfter: null }
 
 const live = (handle: string, agent: string | null, workspaceId: string, title = handle): LiveTerminal => ({
   handle,
@@ -329,6 +329,39 @@ test('a one-off waits as long as its maxWaitMinutes says — corrected while it 
   assert.equal('maxWaitMin' in s, false)
   assert.equal('maxWaitMin' in (await run([], {}, entries(ping))).list[0], false)
   assert.deepEqual(entries({ ...ping, maxWaitMinutes: 2 }), [{ file: '0.json', problem: 'maxWait' }])
+})
+
+test('a one-off may say when it stops making sense — notAfter, an ISO 8601 time, on a one-off only', () => {
+  const [e] = entries({ ...ping, notAfter: ' 2026-11-27T09:00:00+09:00 ' })
+  assert.deepEqual('item' in e && e.item, { ...pingItem, notAfter: '2026-11-27T09:00:00+09:00' }, 'kept as written, trimmed')
+  for (const ok of ['2026-11-27T09:00Z', '2026-11-27T09:00', '2026-11-27T09:00:30.250-05:00']) {
+    const [x] = entries({ ...ping, notAfter: ok })
+    assert.ok('item' in x, ok)
+  }
+  for (const bad of ['tomorrow', '2026-11-27', '2026-11-27 09:00', 'Fri, 27 Nov 2026 09:00:00 GMT', '2026-13-45T99:99', 1795734000000, true]) {
+    assert.deepEqual(entries({ ...ping, notAfter: bad }), [{ file: '0.json', problem: 'notAfter' }], String(bad))
+  }
+  assert.deepEqual(entries({ ...written, notAfter: '2026-11-27T09:00Z' }), [{ file: '0.json', problem: 'notAfter' }], 'a schedule has no send-by time')
+  assert.deepEqual(entries({ ...ping, notAfter: null }), [{ file: '0.json', item: pingItem }], 'null is none')
+  const stored = { ...pingItem, notAfter: '2026-11-27T09:00Z' }
+  assert.deepEqual(seenFrom({ [ping.id]: { item: stored } }), { [ping.id]: { item: stored } }, 'storage reads it back the same')
+})
+
+test('a one-off carries its notAfter as a time — read after it, it stays as a record to be skipped, not announced', async () => {
+  const soon = new Date(now + 30 * 60_000).toISOString()
+  const r = await run([], {}, entries({ ...ping, notAfter: soon }))
+  const [s] = r.list
+  assert.deepEqual([s.notAfter, r.added], [now + 30 * 60_000, [s]])
+  // Corrected while it waits — and taken away when the writer drops it.
+  const gone = new Date(now - 60_000).toISOString()
+  await run(r.list, r.seen, entries({ ...ping, notAfter: gone }))
+  assert.equal(s.notAfter, now - 60_000)
+  await run(r.list, { [ping.id]: { item: { ...pingItem, notAfter: gone } } }, entries(ping))
+  assert.equal('notAfter' in s, false)
+  // Written while Orca was closed and read after its time: due as always, so the next check records the skip.
+  const late = await run([], {}, entries({ ...ping, notAfter: gone }))
+  assert.deepEqual([late.list.length, late.list[0].pendingSince, late.list[0].notAfter, late.added], [1, now, now - 60_000, []])
+  assert.match(late.log[0], /one-off from Orca bot \(0\.json\) → review — already past its notAfter, not sent/)
 })
 
 test('an id is a schedule or a one-off, not both — the file that switches is passed by', async () => {

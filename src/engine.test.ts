@@ -563,6 +563,32 @@ test('send once — goes out when idle, then never comes due again (no cron, so 
   assert.equal(f.sent.length, 1)
 })
 
+test('a one-off past its notAfter is given up with a record however free the terminal — before it, it goes out', async () => {
+  const s = sched({ once: true, cron: '', pendingSince: nine, notAfter: nine + 5 * min })
+  const f = fakeIo()
+  const r = await tick([s], f.io, newMemory(), nine + 5 * min + 1)
+  assert.deepEqual(f.sent, [])
+  assert.deepEqual([s.pendingSince, s.waitNote, s.lastStatus], [null, null, 'skipped'])
+  assert.deepEqual(s.history, [{ at: nine + 5 * min + 1, status: 'skipped', note: { code: 'expired' } }])
+  assert.deepEqual(r.notices, [{ name: 'Morning', status: 'skipped', note: { code: 'expired' } }])
+  assert.match(r.log.join('\n'), /Morning: skipped — past its notAfter/)
+  const early = sched({ once: true, cron: '', pendingSince: nine, notAfter: nine + 5 * min })
+  const g = fakeIo()
+  await tick([early], g.io, newMemory(), nine + 10_000)
+  assert.deepEqual(g.sent, [['h1', 'Plan the day']], 'up to its time it is an ordinary one-off')
+})
+
+test('a one-off waiting on a busy terminal is dropped at its notAfter, not at the end of its wait limit', async () => {
+  const s = sched({ once: true, cron: '', pendingSince: nine, notAfter: nine + 10 * min })
+  const f = fakeIo({ screens: { h1: [...typing] } })
+  await tick([s], f.io, newMemory(), nine + 5 * min)
+  assert.deepEqual([s.pendingSince, s.waitNote], [nine, { code: 'typing' }])
+  await tick([s], f.io, newMemory(), nine + 11 * min)
+  assert.deepEqual([s.pendingSince, s.history[0]?.note, f.sent], [null, { code: 'expired' }, []])
+  assert.equal(noteText('en', { code: 'expired' }), 'Past its notAfter time — not sent')
+  assert.equal(noteText('ko', { code: 'expired' }), '보낼 기한(notAfter)이 지나 보내지 않음')
+})
+
 test('a schedule that asks for a result sends the ask after the prompt, in the chosen language, with the run\'s tag', async () => {
   for (const [lang, expect] of [
     ['en', /^Plan the day When you finish, end your reply with one line in this form: \[result (\w{4}) STATUS\] one-line summary \[link\] URL \[end\]/],

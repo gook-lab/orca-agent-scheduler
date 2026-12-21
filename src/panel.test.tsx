@@ -1800,6 +1800,31 @@ test('a run its precheck held back is grey, and the folded card says what the co
   await view.unmount()
 })
 
+test('a one-off dropped at its notAfter is grey, and says why — it was held back, not missed', async () => {
+  const view = await mount(panel, { host: host() })
+  const s: Schedule = {
+    ...blankSchedule('inbox-orca-bot:ping-1'),
+    name: 'The deploy finished',
+    terminal: { ...open[0] },
+    prompt: 'The deploy finished — check the smoke tests.',
+    once: true,
+    notAfter: Date.now() - 120_000,
+    source: { id: 'orca-bot:ping-1', by: 'Orca bot' },
+    lastStatus: 'skipped',
+    history: [{ at: Date.now() - 60_000, status: 'skipped', note: { code: 'expired' } }]
+  }
+  await view.post('schedules.changed', { schedules: [s] })
+  // Ended one-offs sit folded in the sent group under their terminal.
+  const group = view.findAll({ type: 'Collapsible' }).find((e) => String(e.props.title).startsWith('Sent 1'))
+  assert.ok(group, 'in the sent group')
+  await view.toggle(group!)
+  const texts = (): string[] => view.findAll({ type: 'Text' }).map((e) => plain(e.text))
+  assert.ok(texts().some((t) => t.includes('Past its notAfter time — not sent')), texts().join(' | '))
+  assert.equal(view.find({ type: 'Badge', text: 'Skipped' })?.props.tone, 'neutral', 'grey — a waited-out one-off is orange')
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
 test('Try it now runs the precheck on the picked terminal\'s workspace and says what the run would do', async () => {
   const tried: { command: string; workspaceId: string }[] = []
   const saved: ScheduleDraft[] = []

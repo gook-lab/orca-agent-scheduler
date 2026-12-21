@@ -47,6 +47,7 @@ export type NoteCode =
   | 'sendFailed'
   | 'clearFailed'
   | 'waitedOut'
+  | 'expired'
   | 'notStarted'
   | 'noLine'
   | 'precheckNo'
@@ -90,6 +91,7 @@ const en = {
     sendFailed: 'Send failed',
     clearFailed: '/clear failed',
     waitedOut: 'Waited 60 min',
+    expired: 'Past its notAfter time — not sent',
     notStarted: 'Turn start not confirmed',
     noLine: 'No result line on screen',
     precheckNo: 'Precheck said no',
@@ -265,6 +267,7 @@ const en = {
         workspace: 'no "target.workspace"',
         agent: '"target.agent" is not claude, codex or gemini',
         maxWait: '"maxWaitMinutes" is not a whole number from 5 to 720',
+        notAfter: '"notAfter" is not an ISO 8601 time, or is on a schedule (one-offs only)',
         duplicate: 'its "id" is already in another file'
       } as Record<ProblemCode, string>,
       added: (by: string, name: string) => `${by || 'Inbox'} added a schedule: ${name}`,
@@ -383,6 +386,7 @@ const ko: Words = {
     sendFailed: '보내기 실패',
     clearFailed: '대화 비우기(/clear) 실패',
     waitedOut: '60분 기다림',
+    expired: '보낼 기한(notAfter)이 지나 보내지 않음',
     notStarted: '시작 미확인',
     noLine: '화면에 결과 줄이 없음',
     precheckNo: '사전 확인에서 건너뜀',
@@ -552,6 +556,7 @@ const ko: Words = {
         workspace: '"target.workspace" 없음',
         agent: '"target.agent" 가 claude · codex · gemini 가 아님',
         maxWait: '"maxWaitMinutes" 가 5~720 사이의 정수가 아님',
+        notAfter: '"notAfter" 가 ISO 8601 시각이 아니거나, 한 번 보내기가 아닌 예약에 있음',
         duplicate: '같은 "id" 가 다른 파일에 있음'
       },
       added: (by, name) => `예약이 추가됐습니다(${by || 'inbox'}): ${name}`,

@@ -572,6 +572,16 @@ test('a stored wait limit loads when it is one the panel could save — else the
   for (const s of [low, odd, none]) assert.equal('maxWaitMin' in s, false, s.id)
 })
 
+test('a stored send-by time loads as a time — anything else is dropped, and the one-off has no end but its wait limit', () => {
+  const [kept, text, none] = main.normalize([
+    { id: 'a', once: true, notAfter: 1795734000000 },
+    { id: 'b', once: true, notAfter: '2026-11-27T09:00Z' },
+    { id: 'c', once: true }
+  ])
+  assert.equal(kept.notAfter, 1795734000000)
+  for (const s of [text, none]) assert.equal('notAfter' in s, false, s.id)
+})
+
 test('a save keeps a wait limit it is given, refuses one out of range, and drops it when left out', async () => {
   fakeCli()
   const worker = await mountWorker(main, { host: host() })

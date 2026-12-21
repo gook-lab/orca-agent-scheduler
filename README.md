@@ -281,11 +281,12 @@ A writer with one thing to say to the conversation you already have open — "th
   "source": "Orca bot",
   "once": true,
   "prompt": "The deploy finished — check the smoke tests and say what failed.",
-  "target": { "workspace": "/Users/me/code/app", "agent": "claude" }
+  "target": { "workspace": "/Users/me/code/app", "agent": "claude" },
+  "notAfter": "2026-12-02T10:14+09:00"
 }
 ```
 
-It is Send once from outside. The prompt is due from the check that reads the file, goes out under the idle check — the full minute of stillness, an empty input box, no dialog — and stays as a sent record under its terminal, with `From Orca bot · inbox` beside it. A notification says it came in (`Orca bot queued a prompt to send once: …`). A terminal that stays busy for 60 minutes — or the file's `maxWaitMinutes` — skips it, like any waiting run.
+It is Send once from outside. The prompt is due from the check that reads the file, goes out under the idle check — the full minute of stillness, an empty input box, no dialog — and stays as a sent record under its terminal, with `From Orca bot · inbox` beside it. A notification says it came in (`Orca bot queued a prompt to send once: …`). A terminal that stays busy for 60 minutes — or the file's `maxWaitMinutes` — skips it, like any waiting run; with `notAfter`, it is dropped at that time if that comes first.
 
 | Field | For a one-off |
 |---|---|
@@ -293,6 +294,7 @@ It is Send once from outside. The prompt is due from the check that reads the fi
 | `name` | Optional — left out, the first line of the prompt names the record |
 | `askResult` | Left out = off, as for Send once in the form. `true` asks for the one-line result |
 | `maxWaitMinutes` | As for a schedule: how long it waits for the terminal, 5 to 720. Left out or `null` = 60 |
+| `notAfter` | When the prompt stops making sense, as an ISO 8601 time — `2026-12-02T10:14+09:00`, or without a zone in the computer's local time. Past it the prompt is not sent, however free the terminal is: it stays as a Skipped record, `Past its notAfter time — not sent`. A file read after its time — written while Orca was closed — becomes that record at the next check, with no notification that it came in. Left out or `null` = no end but the wait limit. Only on a one-off: on a schedule the file is passed by |
 | `cron` · `newConversation` · `enabled` | Not read. There are no times; a one-off carries on the conversation in that terminal and cannot send `/clear`; and it has no switch — to stop one that still waits, write `"deleted": true` or delete its record in the panel |
 
 An `id` is sent once:
@@ -300,7 +302,7 @@ An `id` is sent once:
 | What happens | Then |
 |---|---|
 | The file stays in the folder, unchanged | Nothing more — it was sent |
-| The writer changes the file while the prompt still waits | The waiting prompt takes the new name, prompt, `askResult` and target |
+| The writer changes the file while the prompt still waits | The waiting prompt takes the new name, prompt, `askResult`, `maxWaitMinutes`, `notAfter` and target |
 | The writer changes the file after it went out | Nothing, and the log says so once (`… changed, nothing done — a one-off is sent once per id`). Unlike a schedule, a changed file does not bring back a record you deleted either. A new prompt needs a new `id` |
 | The writer writes `"deleted": true` | A waiting prompt is cancelled; a sent record is removed. Written again without the mark, it is a new one-off |
 | The file is gone and so is its record | The `id` is forgotten and free again |

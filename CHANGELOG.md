@@ -2,6 +2,11 @@
 
 Versions are tags (`vX.Y.Z`); `orca plugin update gook-lab.agent-scheduler` moves to the newest one. Each version's notes are also a [release](https://github.com/gook-lab/orca-agent-scheduler/releases), with a summary in Korean.
 
+## Unreleased
+
+- **Inbox: a one-off can say when it stops making sense.** `"notAfter"` on a `"once": true` file is an ISO 8601 time (`2026-12-02T10:14+09:00`; without a zone, the computer's local time). Past it the prompt is not sent, however free the terminal is: a waiting one is dropped at that time instead of at the end of its wait limit, and one read after it — a file written while Orca was closed, read days later when Orca starts — becomes the skipped record at the next check, without a "queued" notification. Until now the 60-minute limit counted from when the file was read, so such a file went out as if it had just been written. The record reads `Past its notAfter time — not sent`, grey like a precheck's no rather than orange like a run that waited out. A correction while the prompt waits takes the new time, or removes it. On a schedule, or as anything but such a time, the file is passed by and named in Settings.
+- `orca plugin test` (281 tests), `orca plugin check` and `tsc`. Not tried in a running Orca.
+
 ## 0.17.0 — 2026-12-10
 
 A schedule's wait limit is set in the form.

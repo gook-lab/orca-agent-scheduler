@@ -67,6 +67,9 @@ export type Schedule = {
    *  limits.maxWaitMs: a schedule into a terminal that works all night can wait longer, one that runs every
    *  30 minutes shorter, so its runs do not pile into one. */
   maxWaitMin?: number
+  /** A one-off from the inbox whose writer said when it stops making sense (its `notAfter`): past this time
+   *  it is not sent, and the waiting run is given up with a record. Left out = no end but the wait limit. */
+  notAfter?: number
   nextRunAt: number | null
   /** Due and waiting for the terminal to be idle (the time it fell due). */
   pendingSince: number | null
@@ -398,6 +401,17 @@ export async function tick(list: Schedule[], io: Io, memory: Memory, now: number
 
     // 3. Due runs — send once the terminal is idle.
     if (s.pendingSince === null) return
+    // Past the time its writer gave, the prompt says something no longer true ("the deploy just finished"):
+    // it is dropped however free the terminal is — a file written while Orca was closed may be read days later.
+    if (s.notAfter !== undefined && now > s.notAfter) {
+      const note: Note = { code: 'expired' }
+      record(s, { at: now, status: 'skipped', note })
+      s.pendingSince = null
+      s.waitNote = null
+      notices.push({ name: s.name, status: 'skipped', note })
+      log.push(`${s.name}: skipped — past its notAfter`)
+      return
+    }
     const waitOrGiveUp = (why: NoteCode): void => {
       const limit = waitLimitMs(s)
       if (now - (s.pendingSince ?? now) < limit) {

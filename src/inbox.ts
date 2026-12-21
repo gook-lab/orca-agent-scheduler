@@ -39,10 +39,13 @@ export type Item = {
   enabled: boolean
   /** How long a due run waits for the terminal, in minutes (Schedule.maxWaitMin); null = the usual 60. */
   maxWaitMinutes: number | null
+  /** A one-off only: the ISO 8601 time after which it is not sent (Schedule.notAfter), kept as the file wrote
+   *  it so that the same file reads the same; null = none. */
+  notAfter: string | null
 }
 
 /** Why a file was passed by — worded by src/i18n.ts for the log and Settings. */
-export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'maxWait' | 'duplicate'
+export type ProblemCode = 'unreadable' | 'json' | 'id' | 'name' | 'cron' | 'never' | 'prompt' | 'workspace' | 'agent' | 'maxWait' | 'notAfter' | 'duplicate'
 
 export type Entry = { file: string } & ({ item: Item } | { remove: string } | { problem: ProblemCode })
 
@@ -69,6 +72,11 @@ const text = (v: unknown): string => (typeof v === 'string' ? v : '')
 const record = (v: unknown): Record<string, unknown> | null => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
 const trimSlash = (path: string): string => (path.length > 1 ? path.replace(/\/+$/, '') : path)
 const lastPart = (path: string): string => path.split('/').filter(Boolean).pop() ?? path
+/** An ISO 8601 date and time — `Date.parse` alone takes forms that differ between engines. Without a zone it
+ *  is this computer's local time, as `cron` is. */
+const isoTime = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?$/
+/** The file's `notAfter` if it is a time this can read, or null. */
+const timeText = (v: unknown): string | null => (typeof v === 'string' && isoTime.test(v.trim()) && Number.isFinite(Date.parse(v.trim())) ? v.trim() : null)
 /** A one-off still to go out — not yet sent, so the writer may still correct it. */
 const waiting = (s: Schedule): boolean => s.once && s.pendingSince !== null && s.sentAt === null
 /** The folder in a worktree id as the CLI gives it (`<repo>::<folder>`); '' for any other id. */
@@ -101,6 +109,10 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
   // Left out or null is the usual limit; anything else must be one the panel could save.
   const maxWaitMinutes = v.maxWaitMinutes === undefined || v.maxWaitMinutes === null ? null : waitMinutesOf(v.maxWaitMinutes)
   if (maxWaitMinutes === null && v.maxWaitMinutes !== undefined && v.maxWaitMinutes !== null) return 'maxWait'
+  // A send-by time belongs to one prompt. On a schedule it would read as an end date, which nothing here
+  // keeps — so the file is passed by rather than run forever against what its writer meant.
+  const notAfter = v.notAfter === undefined || v.notAfter === null ? null : timeText(v.notAfter)
+  if (v.notAfter !== undefined && v.notAfter !== null && (notAfter === null || !once)) return 'notAfter'
   return {
     id,
     source: text(v.source).trim().slice(0, 60),
@@ -116,7 +128,8 @@ export function itemFrom(value: unknown, now: number): Item | ProblemCode {
     // so, as Send once.
     askResult: once ? v.askResult === true : v.askResult !== false,
     enabled: once || v.enabled !== false,
-    maxWaitMinutes
+    maxWaitMinutes,
+    notAfter
   }
 }
 
@@ -244,6 +257,7 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
           prompt: item.prompt,
           report: item.askResult,
           ...(item.maxWaitMinutes !== null ? { maxWaitMin: item.maxWaitMinutes } : {}),
+          ...(item.notAfter !== null ? { notAfter: Date.parse(item.notAfter) } : {}),
           once: true,
           // Due from the moment it is read: it goes out once the terminal is idle, or is given up like any
           // run that waited too long.
@@ -251,8 +265,11 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
           source: { id: item.id, by: item.source }
         }
         out = [...out, fresh]
-        added.push(fresh)
-        log.push(`${fresh.name}: one-off from ${from(fresh)} (${e.file})${unbound(fresh.terminal) ? ' — no terminal yet' : ` → ${fresh.terminal.title}`}`)
+        // Already past its time: it stays as a skipped record (the next check gives it up), and the "queued"
+        // notification would announce a prompt that is not going out.
+        const stale = fresh.notAfter !== undefined && now > fresh.notAfter ? ' — already past its notAfter, not sent' : ''
+        if (!stale) added.push(fresh)
+        log.push(`${fresh.name}: one-off from ${from(fresh)} (${e.file})${unbound(fresh.terminal) ? ' — no terminal yet' : ` → ${fresh.terminal.title}`}${stale}`)
       } else if (s && item.once && waiting(s)) {
         // Nobody edits a one-off in the panel, so the file's word is taken whole.
         s.name = item.name
@@ -260,6 +277,8 @@ export async function sync(list: Schedule[], seen: Seen, entries: Entry[], place
         s.report = item.askResult
         if (item.maxWaitMinutes === null) delete s.maxWaitMin
         else s.maxWaitMin = item.maxWaitMinutes
+        if (item.notAfter === null) delete s.notAfter
+        else s.notAfter = Date.parse(item.notAfter)
         if (!before || !same(before.target, item.target)) {
           const ref = terminalFor(item.target, await places())
           if (!sameTerminal(ref, s.terminal)) s.terminal = ref

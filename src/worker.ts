@@ -123,6 +123,7 @@ export function normalize(value: unknown): Schedule[] {
         once: v.once === true,
         precheck: text(v.precheck),
         ...waitFrom(v.maxWaitMin),
+        ...(time(v.notAfter) !== null ? { notAfter: time(v.notAfter) as number } : {}),
         nextRunAt: time(v.nextRunAt),
         pendingSince: time(v.pendingSince),
         waitNote: isNote(v.waitNote) ? v.waitNote : null,
